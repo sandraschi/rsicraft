@@ -34,5 +34,5 @@ The executables are not code-signed, so Windows SmartScreen will ask before the 
 ## Measured, and how much
 
 - With `qwen3.8:27b` on three pack-v2 tasks, search improves on the model's first working program by a few percent: median 1.04 in search, 1.06 on held-out instances, best beats first held out in 5 of 6 runs. Small, and real.
-- Whether experience memory and the new schedule raise that gain was still being measured against a control when this release was cut. The notes make no claim about it.
+- Added after release (2026-12-01, afternoon): experience memory and the new schedule were measured against the old fixed cycle on all five pack-v2 tasks, 16 steps, 3 trials, scored on held-out instances. In 29 of 30 runs the program the search ends with beats the first working one on unseen instances. Memory and schedule made **no measurable difference** to where the search ends: both arms reach the same plateau on every task. The test tasks are too easy to tell search variants apart. Details: `docs/OPENRSI_PARITY_AUDIT.md`, section 6.
 - Known weakness: after a failed repair, the next DEBUG step often repeats the same fix.
