@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Measured on pack-v3 (24 steps, 3 trials, held-out scoring; audit section 7): the tasks have headroom, the search stalls early, and the v0.4.0 search (experience memory, state-driven schedule) is not better than the old fixed cycle: behind on circles and job shop, ahead on the 400-point TSP. No default was changed.
+
 - `rsicraft optimize` (`rsi_optimize`): bring your own function. Records your code as the baseline of a new task, runs a search and then the held-out check; `--out` writes the best program. Example in `examples/binpack`: baseline 73.10, best 98.46 in search, 74.69 against 98.19 held out.
 - `rsicraft holdout` (`rsi_holdout`): the held-out check inside the tool. Scores the baseline card and the best card again with `RSI_SEED_OFFSET` set and returns `improved`, `not_improved`, `no_better_card`, `no_working_card` or `not_supported`. The sandbox passes the variable to the evaluator in the local backends and with `-e` in Docker (the Docker path is not yet run: no evaluator image on Goliath).
 - `rsicraft evaluate --code-file <path>`.

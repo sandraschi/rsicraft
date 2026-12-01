@@ -188,3 +188,27 @@ What it shows:
 - **The held-out instances are not equally hard.** The same jobshop card scores 83.30 in search and 77.26 held out. Compare first and final within the held-out column, never across columns.
 
 This is the pack on which a change to the search can be measured. The first such measurement, the v0.4.0 search against the fixed cycle without memory, is recorded below when its control run is complete.
+
+### Memory and the new schedule on pack-v3, against the fixed cycle
+
+Control: the binary of commit 39a5a89 (fixed DRAFT, IMPROVE, DEBUG, CROSSOVER cycle, no experience memory), same model, 3 trials, 24 steps, run the same evening. Raw data: `D:\Dev\repos\temp\rsi_v3_control`.
+
+Held-out score of the final best card, three trials each:
+
+| Task | v0.4.0 search (memory, state-driven schedule) | Mean | Fixed cycle, no memory | Mean |
+| :--- | :--- | ---: | :--- | ---: |
+| circles | 89.38, 92.09, 86.98 | 89.48 | 87.96, 92.56, 91.98 | 90.83 |
+| jobshop | 77.26, 83.97, 73.84 | 78.36 | 84.26, 84.54, 84.26 | 84.35 |
+| tsp-large | 92.61, 89.51, 92.32 | 91.48 | 90.01, 89.38, 91.06 | 90.15 |
+
+During the search the picture is the same: mean final score over the nine runs is 87.39 for the v0.4.0 search and 89.99 for the fixed cycle.
+
+**On tasks with headroom, experience memory and the state-driven schedule do not help, and on job shop they may hurt.** The old cycle is ahead on two tasks and behind on one. With three trials no single gap is statistically safe (job shop, the largest at 6 points, gives a Welch t of about 2 on 2 degrees of freedom), so the claim is the weak one: there is no evidence of a benefit in two benchmarks, and one hint of a cost.
+
+Likely reasons, not yet tested one by one: in a 24-step run the new schedule spends three steps on opening drafts, about one step in seven on a fresh draft and up to three on each stubborn failure, which leaves fewer steps for refining the best line; and the memory lengthens every prompt for a 27B model working in a 16k context.
+
+What follows from it:
+
+- The reference design is not a free win at this scale. Its evidence comes from 800-step searches with a trained model; nothing here contradicts that, and nothing here supports copying it into a 24-step search with a general model.
+- The two changes should be separated before either is kept as the default: schedule alone (`RSICRAFT_SCHEDULE=cycle` already switches it) and memory alone (which has no switch yet).
+- Both arms stall early. That, not the choice between these two harnesses, is where the reachable gain is.
