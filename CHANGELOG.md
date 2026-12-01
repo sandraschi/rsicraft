@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Thinking is off by default (`reasoning_effort: none`). Before, a local reasoning model spent the whole completion budget thinking and campaigns aborted with zero steps. `RSICRAFT_REASONING_EFFORT` takes `none`, `low`, `medium`, `high`, or `default` (send no hint). A server that rejects the field gets the request again without it.
+- Operator prompts aim at the task's own score, not at speed, and IMPROVE and CROSSOVER are shown each parent's status, score and evaluator output. On pack-v2 with `qwen3.8:27b` the share of children that beat their parent went from 7 of 34 to 16 of 31; median amplification stayed at about 1.03, so the gate is still not passed.
+- The local sandbox picks the newest uv Python by version number. It had been running candidates on `cpython-3.8.20` because the directory names were sorted as text.
+- `bench-analyze.ps1` no longer divides by a first card that scored zero; `bench-models.ps1` logs the right task count for a single task.
+- New `docs/OPENRSI_PARITY_AUDIT.md`: comparison with the released OpenRSI code. rsicraft implements the outline of the search and none of the training; nothing it does today is recursive self-improvement.
+
 - Undo and redo restore SQLite snapshots (up to 8). Open Database and Save As use a file dialog. Save checkpoints a file-backed store. Cut, paste, and select all still have no selection.
 - The built-in manual is ten tabs (`start`, `rsi`, `based_on`, `quickstart`, `providers`, `tasks`, `concepts`, `api`, `troubleshoot`, `faq`). The studio Help page and "What is RSI?" page read that text. `docs/GUIDE.md` and `docs/help/index.html` are generated from it.
 - LLM failures are classified (`config`, `unreachable`, `timeout`, `model_not_found`, `auth_required`, `context_overflow`, `server_error`, `bad_request`, `bad_response`, `budget_exhausted`, `empty_answer`, `no_code`). A campaign preflights the provider and stops on a fatal class. An answer with no top-level function is `no_code` and is not evaluated. `rsicraft probe` returns that diagnosis and does not fail the call.

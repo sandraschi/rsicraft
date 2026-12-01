@@ -111,16 +111,16 @@ impl PromptBuilder {
     pub fn build_system_prompt(op: SearchOperator, lang: CodeLanguage) -> String {
         let role = match op {
             SearchOperator::Draft => {
-                "You are an expert autonomous algorithm architect. Your task is to draft a clean, high-performance %LANG% candidate solution based strictly on the problem specification."
+                "You are an expert autonomous algorithm architect. Your task is to draft a clean, correct %LANG% candidate solution that reaches the highest score the task specification allows. The specification says how the score is computed and which limits apply; use what the limits allow."
             }
             SearchOperator::Improve => {
-                "You are a performance optimization expert. Refactor and optimize the provided functional %LANG% solution to increase execution speed and efficiency while maintaining 100% mathematical correctness."
+                "You are an expert at improving working programs. The provided %LANG% solution runs and has a measured score. Change it so that it reaches a higher score on the task's own metric, exactly as the task specification defines that score. Read the parent result to see where the score is lost, keep the solution correct, and stay inside every limit the task states."
             }
             SearchOperator::Debug => {
                 "You are a master debugging engineer. Analyze the provided %LANG% code and its corresponding sandbox failure log or stack trace. Fix all defects and runtime crashes."
             }
             SearchOperator::Crossover => {
-                "You are an evolutionary code synthesis engine. Analyze two parent %LANG% solutions targeting the same problem. Recombine the superior structural, algorithmic, and data-structure design elements of both into a unified, superior solution."
+                "You are an evolutionary code synthesis engine. Analyze two parent %LANG% solutions targeting the same problem. Each parent comes with its measured result. Recombine the stronger structural, algorithmic, and data-structure design elements of both into one solution that reaches a higher score on the task's own metric than either parent."
             }
         };
         format!(
@@ -130,6 +130,18 @@ impl PromptBuilder {
             lang.name(),
             lang.fence()
         )
+    }
+
+    /// What a parent candidate achieved, as shown to the model: its status,
+    /// its score and the end of the evaluator output.
+    #[must_use]
+    pub fn parent_feedback(status: &str, score: f64, evaluator_output: &str) -> String {
+        let output = evaluator_output.trim();
+        if output.is_empty() {
+            format!("status: {status}\nscore: {score}")
+        } else {
+            format!("status: {status}\nscore: {score}\nevaluator output:\n{output}")
+        }
     }
 
     /// True when `code` defines at least one top-level function (Python `def` /
@@ -157,8 +169,10 @@ impl PromptBuilder {
         task_desc: &str,
         parent_a_code: Option<&str>,
         parent_b_code: Option<&str>,
-        execution_logs: Option<&str>,
+        parent_a_feedback: Option<&str>,
+        parent_b_feedback: Option<&str>,
     ) -> String {
+        const NO_RESULT: &str = "No result recorded.";
         let fence = lang.fence();
         match op {
             SearchOperator::Draft => {
@@ -166,9 +180,10 @@ impl PromptBuilder {
             }
             SearchOperator::Improve => {
                 format!(
-                    "### TASK SPECIFICATION\n{}\n\n### PARENT CODE TO OPTIMIZE\n```{fence}\n{}\n```\n\nProvide the optimized code.",
+                    "### TASK SPECIFICATION\n{}\n\n### PARENT CODE\n```{fence}\n{}\n```\n\n### PARENT RESULT\n{}\n\nProvide a version that scores higher.",
                     task_desc,
-                    parent_a_code.unwrap_or_default()
+                    parent_a_code.unwrap_or_default(),
+                    parent_a_feedback.unwrap_or(NO_RESULT)
                 )
             }
             SearchOperator::Debug => {
@@ -176,15 +191,17 @@ impl PromptBuilder {
                     "### TASK SPECIFICATION\n{}\n\n### FAULTY CODE\n```{fence}\n{}\n```\n\n### EXECUTION FAILURE LOG\n{}\n\nProvide the debugged code.",
                     task_desc,
                     parent_a_code.unwrap_or_default(),
-                    execution_logs.unwrap_or("No logs provided.")
+                    parent_a_feedback.unwrap_or(NO_RESULT)
                 )
             }
             SearchOperator::Crossover => {
                 format!(
-                    "### TASK SPECIFICATION\n{}\n\n### PARENT A CODE\n```{fence}\n{}\n```\n\n### PARENT B CODE\n```{fence}\n{}\n```\n\nSynthesize the hybrid solution.",
+                    "### TASK SPECIFICATION\n{}\n\n### PARENT A CODE\n```{fence}\n{}\n```\n\n### PARENT A RESULT\n{}\n\n### PARENT B CODE\n```{fence}\n{}\n```\n\n### PARENT B RESULT\n{}\n\nSynthesize a hybrid solution that scores higher than both.",
                     task_desc,
                     parent_a_code.unwrap_or_default(),
-                    parent_b_code.unwrap_or_default()
+                    parent_a_feedback.unwrap_or(NO_RESULT),
+                    parent_b_code.unwrap_or_default(),
+                    parent_b_feedback.unwrap_or(NO_RESULT)
                 )
             }
         }

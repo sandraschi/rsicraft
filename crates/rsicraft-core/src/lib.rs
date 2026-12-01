@@ -902,15 +902,24 @@ pub fn plan_step(
 
     let lang = CodeLanguage::from_evaluator(&task.evaluator_script).unwrap_or(CodeLanguage::Python);
     let system_prompt = PromptBuilder::build_system_prompt(operator, lang);
+    // Every operator that starts from a parent sees what that parent achieved.
+    let feedback_of = |card: &store::ExperienceCard| {
+        PromptBuilder::parent_feedback(
+            &card.execution_status,
+            card.primary_score,
+            tail_str(&card.raw_output, MAX_PROMPT_LOG_BYTES),
+        )
+    };
+    let feedback_a = parent_a.as_ref().map(feedback_of);
+    let feedback_b = parent_b.as_ref().map(feedback_of);
     let user_prompt = PromptBuilder::build_user_prompt(
         operator,
         lang,
         &task.description,
         parent_a.as_ref().map(|p| p.code.as_str()),
         parent_b.as_ref().map(|p| p.code.as_str()),
-        parent_a
-            .as_ref()
-            .map(|p| tail_str(&p.raw_output, MAX_PROMPT_LOG_BYTES)),
+        feedback_a.as_deref(),
+        feedback_b.as_deref(),
     );
     let bounds = ctx
         .reg

@@ -423,6 +423,7 @@ fn prompts_follow_the_task_language() {
         Some("def solve(): pass"),
         None,
         None,
+        None,
     );
     assert!(user.contains("```python\ndef solve(): pass"));
 
@@ -432,6 +433,80 @@ fn prompts_follow_the_task_language() {
         "x = 'pub fn solve'",
         "import json, candidate"
     ));
+}
+
+#[test]
+fn search_prompts_aim_at_the_task_score_and_show_parent_results() {
+    // Regression (2026-12-01): IMPROVE was told to "increase execution speed"
+    // and neither IMPROVE nor CROSSOVER saw what its parents had scored. On the
+    // quality-scored pack-v2 tasks the children ran in 0.2 s of a 3 s allowance
+    // and never beat the first draft (amplification 1.00).
+    for op in [
+        SearchOperator::Draft,
+        SearchOperator::Improve,
+        SearchOperator::Crossover,
+    ] {
+        let sys = PromptBuilder::build_system_prompt(op, CodeLanguage::Python).to_ascii_lowercase();
+        assert!(!sys.contains("speed"), "{op} must not assume a speed task");
+        assert!(
+            !sys.contains("high-performance"),
+            "{op} must not assume a speed task"
+        );
+        assert!(
+            sys.contains("score"),
+            "{op} must name the task score as the goal"
+        );
+    }
+
+    let feedback = PromptBuilder::parent_feedback("SUCCESS", 39.36, "cut 512 of 700 edges");
+    assert!(feedback.contains("SUCCESS"));
+    assert!(feedback.contains("39.36"));
+    assert!(feedback.contains("cut 512 of 700 edges"));
+
+    let improve = PromptBuilder::build_user_prompt(
+        SearchOperator::Improve,
+        CodeLanguage::Python,
+        "spec",
+        Some("def solve(): pass"),
+        None,
+        Some(&feedback),
+        None,
+    );
+    assert!(improve.contains("39.36"));
+
+    let cross = PromptBuilder::build_user_prompt(
+        SearchOperator::Crossover,
+        CodeLanguage::Python,
+        "spec",
+        Some("def solve(): return 1"),
+        Some("def solve(): return 2"),
+        Some("result of parent a"),
+        Some("result of parent b"),
+    );
+    assert!(cross.contains("result of parent a"));
+    assert!(cross.contains("result of parent b"));
+}
+
+#[test]
+fn newest_uv_python_is_chosen_by_version_number() {
+    // Regression (2026-12-01): the directory names were sorted as text, so
+    // cpython-3.8.20 beat cpython-3.13.5 and candidates ran on Python 3.8.
+    let mut names = [
+        "cpython-3.8.20-windows-x86_64-none",
+        "cpython-3.13.5-windows-x86_64-none",
+        "cpython-3.10.19-windows-x86_64-none",
+        "cpython-3.12.9-windows-x86_64-none",
+    ];
+    names.sort_by_key(|n| SandboxRunner::cpython_version(n));
+    assert_eq!(
+        names.last().copied(),
+        Some("cpython-3.13.5-windows-x86_64-none")
+    );
+    assert_eq!(
+        SandboxRunner::cpython_version("cpython-3.13.5-x"),
+        (3, 13, 5)
+    );
+    assert_eq!(SandboxRunner::cpython_version("something-else"), (0, 0, 0));
 }
 
 #[test]

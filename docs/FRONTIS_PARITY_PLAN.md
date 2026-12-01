@@ -52,6 +52,17 @@ The most achievable real result is narrower than "RSI": a fine-tuned small model
 
 ---
 
+## 1b. Audit of 2026-12-01
+
+Full page: [OPENRSI_PARITY_AUDIT.md](OPENRSI_PARITY_AUDIT.md).
+
+- The steps that died were dying because thinking was never switched off. It is off by default now, and campaigns run every step.
+- The operator prompts asked for speed and hid the parent's score. Fixed; the share of children that beat their parent went from 21% to 52% on pack-v2 with `qwen3.8:27b`.
+- Median amplification is still 1.03 to 1.05. The gate is not passed.
+- Against the OpenRSI code, the search lacks experience memory in the prompts and a real schedule; the training stack is absent. Those two search items come before any training (they replace items 4 and 5 of the Phase 1 list as the next work).
+
+---
+
 ## 2. Honest state of rsicraft
 
 | Capability | State | Evidence |

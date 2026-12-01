@@ -422,6 +422,21 @@ impl SandboxRunner {
         }
     }
 
+    /// `(major, minor, patch)` of a uv CPython directory name such as
+    /// `cpython-3.13.5-windows-x86_64-none`. Parts that are missing count as 0.
+    pub(crate) fn cpython_version(dir_name: &str) -> (u32, u32, u32) {
+        let version = dir_name
+            .strip_prefix("cpython-")
+            .and_then(|rest| rest.split('-').next())
+            .unwrap_or("");
+        let mut parts = version.split('.').map(|p| p.parse::<u32>().unwrap_or(0));
+        (
+            parts.next().unwrap_or(0),
+            parts.next().unwrap_or(0),
+            parts.next().unwrap_or(0),
+        )
+    }
+
     fn resolve_python_bin() -> String {
         if let Ok(p) = std::env::var("RSICRAFT_PYTHON") {
             if !p.trim().is_empty() {
@@ -438,7 +453,13 @@ impl SandboxRunner {
                     .map(|e| e.path().join("python.exe"))
                     .filter(|p| p.exists())
                     .collect();
-                found.sort();
+                // Order by version number. Sorting the paths as text puts
+                // 3.8 after 3.13 and ran candidates on an end-of-life Python.
+                found.sort_by_key(|p| {
+                    p.parent()
+                        .and_then(|d| d.file_name())
+                        .map_or((0, 0, 0), |n| Self::cpython_version(&n.to_string_lossy()))
+                });
                 if let Some(best) = found.pop() {
                     return best.to_string_lossy().to_string();
                 }

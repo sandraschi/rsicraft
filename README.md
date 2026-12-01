@@ -2,7 +2,7 @@
 
 **Goal: recursive self-improvement of a small language model, locally, on one RTX 4090.** rsicraft is a Rust reimplementation and test bench for the self-improvement ladder of **Frontis-MA1** ([arXiv:2607.28568](https://arxiv.org/abs/2607.28568), July 2026; Horizon Research, Frontis.AI and Tsinghua University; code at [FrontisAI/OpenRSI](https://github.com/FrontisAI/OpenRSI)). A local model searches for better programs; the records of that search are meant to train the next version of the model, which then searches again.
 
-**Where it stands (2026-11-21): rung 1 works, rung 2 has not been run yet.** Details below, without spin.
+**Where it stands (2026-12-01): rung 1 works, rung 2 has not been run yet.** Details below, without spin. An audit against the released OpenRSI code is in [docs/OPENRSI_PARITY_AUDIT.md](docs/OPENRSI_PARITY_AUDIT.md): rsicraft implements the outline of the paper's search and none of its training, and nothing it does today is recursive self-improvement.
 
 ![Lineage view: every candidate of a 12-step search with its parents. The best program (CROSSOVER, score 27.38) came from combining two earlier working candidates.](docs/screenshots/lineage.png)
 
@@ -19,7 +19,7 @@ The Frontis-MA1 paper describes three rungs. rsicraft follows the same ladder.
 Before training, rsicraft requires that search actually finds something the model did not produce on its first try: the **amplification gate**, median (best score / first working score) of 1.5 or more over 3 trials. Training on searches that add nothing would only teach the model its own first answers.
 
 - pack-v1 (six textbook algorithm tasks, 35B models): median amplification 1.18. Gate not passed. Frontis-MA1-35B showed no advantage over its base model on these tasks ([report](docs/BENCH_MODELSWAP_V2.md)).
-- pack-v2 (five heuristic tasks, `rsi-qwen9b`): the first run was invalid because of a code-extraction bug ([report](docs/BENCH_AMP_V2.md)). The bug is fixed; **a rerun is in progress**. If it passes the gate, the next step is the first LoRA generation of the 9B model and its promotion test.
+- pack-v2 (five heuristic tasks, `rsi-qwen9b`): the first run was invalid because of a code-extraction bug ([report](docs/BENCH_AMP_V2.md)). The bug is fixed. The rerun (2026-11-21) aborted with zero steps because the model spent its whole completion budget thinking. Since 2026-12-01 thinking is off by default, the operator prompts aim at the task score and show each parent's result, and steps run: `qwen3.8:27b`, 8 steps, 3 tasks, 2 trials gave a median amplification of 1.03, with 16 of 31 IMPROVE and CROSSOVER children beating their parent (7 of 34 before). **Gate still not passed.** `rsi-qwen9b` is not usable for this (1 working card in 6). No training until a pack passes the gate.
 
 The dated plan and every open item: [docs/FRONTIS_PARITY_PLAN.md](docs/FRONTIS_PARITY_PLAN.md).
 
@@ -95,6 +95,7 @@ All three share one engine and one SQLite database (`%LOCALAPPDATA%\rsicraft\rsi
 | :--- | :--- |
 | [docs/GUIDE.md](docs/GUIDE.md) | The manual: what RSI is, what this is based on, quickstart, connecting a model, writing tasks, every error. Same text as the studio Help page and `rsicraft help-tabs` |
 | [docs/FRONTIS_PARITY_PLAN.md](docs/FRONTIS_PARITY_PLAN.md) | Ladder status, plan and gates |
+| [docs/OPENRSI_PARITY_AUDIT.md](docs/OPENRSI_PARITY_AUDIT.md) | Audit of 2026-12-01: what was broken, component-by-component comparison with the OpenRSI code, and what would earn the name RSI |
 | [docs/BENCH_MODELSWAP_V2.md](docs/BENCH_MODELSWAP_V2.md), [docs/BENCH_AMP_V2.md](docs/BENCH_AMP_V2.md) | Benchmark reports |
 | [INSTALL.md](INSTALL.md), [docs/CONFIGURATION.md](docs/CONFIGURATION.md), [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) | Setup, settings, incidents |
 | [docs/PRD.md](docs/PRD.md), [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md), [docs/TOOLS.md](docs/TOOLS.md) | Requirements, design, build, MCP tool schemas |
