@@ -78,6 +78,30 @@ rsicraft-app --task primes --page lineage
 
 The local sandbox runs model-written code as you. For anything you would not run yourself, build `sandboxes/Dockerfile.evaluator` and use `--sandbox-mode docker` (no network, read-only, no privileges, memory and CPU limits).
 
+## Bring your own function
+
+Point rsicraft at a function you already have and a script that scores it. It records your function as the baseline, searches for a better one, and then scores both on instances the search never saw, so you know whether the gain is real.
+
+```powershell
+rsicraft --llama-url http://127.0.0.1:11434 --model qwen3.8:27b optimize `
+  --task-id binpack `
+  --description-file examples\binpack\description.txt `
+  --evaluator-file examples\binpack\evaluator.py `
+  --code-file examples\binpack\my_pack.py `
+  --steps 10 --out better_pack.py
+```
+
+`examples/binpack` is a naive bin-packing function (fill the open bin, start a new one when an item does not fit). Run of 2026-12-01 on Goliath, `qwen3.8:27b`, 10 steps, local sandbox:
+
+| | During the search | Held out |
+| :--- | ---: | ---: |
+| Your function (baseline) | 73.10 | 74.69 |
+| Best program found | 98.46 | 98.19 |
+
+Verdict `improved`: the gain carries over to unseen instances. The score is 100 times the lower bound on the number of bins divided by the bins used.
+
+What you write is the evaluator: a Python script that imports `candidate`, calls its function on a few instances and prints one `RSI_METRIC_JSON={"status": "SUCCESS", "score": ...}` line. Build the instances from seeds shifted by `int(os.environ.get("RSI_SEED_OFFSET", "0"))`, as `examples/binpack/evaluator.py` does; without that the held-out check answers `not_supported`, because it would only score the same instances again. `rsicraft holdout --task-id <id>` repeats the check for any task. Both verbs are MCP tools too (`rsi_optimize`, `rsi_holdout`). The studio has no page for them yet.
+
 ## When the model server fails
 
 Every failure is reported, never swallowed: `[llm:<class>] what happened | fix: what to do`. Campaigns check the server and model first and stop at once on setup problems (unreachable, unknown model, missing key, bad address); per-step problems (budget exhausted, no code, timeout, context overflow) are recorded with their class. `rsicraft probe` lists the models a server offers, warns when the context window is too small, and finds Ollama or LM Studio on the usual ports when nothing answers at the configured address. All twelve classes and their fixes: [Troubleshooting](docs/GUIDE.md#9-troubleshooting).

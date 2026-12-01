@@ -622,6 +622,29 @@ impl Registry {
             .map_err(StoreError::from)
     }
 
+    /// A card of the task that ran and scored above zero: the one recorded
+    /// first (`best == false`, the baseline of a search) or the one with the
+    /// highest score (`best == true`; the earliest wins a tie).
+    pub fn working_card(&self, task_id: &str, best: bool) -> StoreResult<Option<ExperienceCard>> {
+        let order = if best {
+            "primary_score DESC, created_at ASC, rowid ASC"
+        } else {
+            "created_at ASC, rowid ASC"
+        };
+        self.conn
+            .query_row(
+                &format!(
+                    "SELECT {CARD_COLUMNS} FROM experience_cards
+                     WHERE task_id = ?1 AND execution_status = 'SUCCESS' AND primary_score > 0
+                     ORDER BY {order} LIMIT 1"
+                ),
+                params![task_id],
+                Self::decode_card_row,
+            )
+            .optional()
+            .map_err(StoreError::from)
+    }
+
     /// Cards made from `parent_id` (as either parent), newest first.
     pub fn list_children(&self, parent_id: &str, limit: usize) -> StoreResult<Vec<ExperienceCard>> {
         let limit_i64 = i64::try_from(limit.clamp(1, 1000)).unwrap_or(10);

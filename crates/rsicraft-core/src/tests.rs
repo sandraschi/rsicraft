@@ -980,3 +980,139 @@ fn campaign_schedule_follows_the_state_of_the_search() {
         }
     }
 }
+
+/// Evaluator whose score depends on the instance set: the candidate is asked
+/// for `solve(offset)`, so a candidate can be good on the search's instances
+/// (offset 0) and bad on unseen ones.
+const OFFSET_EVALUATOR: &str = "import json\nimport os\n\nimport candidate\n\nOFFSET = int(os.environ.get(\"RSI_SEED_OFFSET\", \"0\"))\nprint(\"RSI_METRIC_JSON=\" + json.dumps({\"status\": \"SUCCESS\", \"score\": float(candidate.solve(OFFSET))}))\n";
+
+fn record_local(ctx: &mut Ctx, task_id: &str, code: &str) {
+    dispatch(
+        ctx,
+        Command::Evaluate {
+            task_id: task_id.into(),
+            code: code.into(),
+            operator: SearchOperator::Draft,
+            parent_a_id: None,
+            parent_b_id: None,
+            sandbox_mode: "local".into(),
+            timeout_secs: 30,
+            record: true,
+        },
+    )
+    .unwrap();
+}
+
+#[test]
+fn holdout_check_tells_a_real_gain_from_a_fitted_one() {
+    let mut ctx = test_ctx();
+    let holdout = |ctx: &mut Ctx, task: &str| {
+        dispatch(
+            ctx,
+            Command::Holdout {
+                task_id: task.into(),
+                seed_offset: 1000,
+                sandbox_mode: "local".into(),
+                timeout_secs: 30,
+            },
+        )
+        .unwrap()
+    };
+
+    // The best card of the search is only good on the search's own instances.
+    ctx.reg
+        .upsert_task("fitted", "Fitted", "Write solve(offset).", OFFSET_EVALUATOR)
+        .unwrap();
+    record_local(&mut ctx, "fitted", "def solve(offset):\n    return 5.0\n");
+    record_local(
+        &mut ctx,
+        "fitted",
+        "def solve(offset):\n    return 9.0 if offset == 0 else 2.0\n",
+    );
+    let fitted = holdout(&mut ctx, "fitted");
+    assert_eq!(fitted["verdict"], "not_improved", "{fitted}");
+    assert_eq!(fitted["baseline"]["score_in_search"], 5.0);
+    assert_eq!(fitted["best"]["score_in_search"], 9.0);
+    assert_eq!(fitted["best"]["score_held_out"], 2.0);
+
+    // A gain that carries over.
+    ctx.reg
+        .upsert_task("real", "Real", "Write solve(offset).", OFFSET_EVALUATOR)
+        .unwrap();
+    record_local(&mut ctx, "real", "def solve(offset):\n    return 5.0\n");
+    record_local(&mut ctx, "real", "def solve(offset):\n    return 8.0\n");
+    let real = holdout(&mut ctx, "real");
+    assert_eq!(real["verdict"], "improved", "{real}");
+    assert_eq!(real["gain_held_out"], 3.0);
+
+    // Nothing better than the baseline was found.
+    ctx.reg
+        .upsert_task("flat", "Flat", "Write solve(offset).", OFFSET_EVALUATOR)
+        .unwrap();
+    record_local(&mut ctx, "flat", "def solve(offset):\n    return 5.0\n");
+    assert_eq!(holdout(&mut ctx, "flat")["verdict"], "no_better_card");
+
+    // An evaluator that ignores the offset would be scored on the same
+    // instances again: the check says so and runs nothing.
+    ctx.reg
+        .upsert_task(
+            "blind",
+            "Blind",
+            "Write solve().",
+            "import candidate\nprint('RSI_METRIC_JSON={\"status\": \"SUCCESS\", \"score\": 1.0}')\n",
+        )
+        .unwrap();
+    assert_eq!(holdout(&mut ctx, "blind")["verdict"], "not_supported");
+
+    // Offset 0 is the search's own setting.
+    assert!(dispatch(
+        &mut ctx,
+        Command::Holdout {
+            task_id: "real".into(),
+            seed_offset: 0,
+            sandbox_mode: "local".into(),
+            timeout_secs: 30,
+        },
+    )
+    .is_err());
+}
+
+#[test]
+fn optimize_records_the_baseline_searches_and_reports() {
+    let mut ctx = test_ctx();
+    let run = |ctx: &mut Ctx, code: &str| {
+        dispatch(
+            ctx,
+            Command::Optimize {
+                task_id: "mine".into(),
+                name: None,
+                description: "Write solve(offset) returning a large number.".into(),
+                evaluator_script: OFFSET_EVALUATOR.into(),
+                code: code.into(),
+                steps: 3,
+                provider: "demo".into(),
+                sandbox_mode: "demo".into(),
+                timeout_secs: 30,
+                seed_offset: 1000,
+            },
+        )
+    };
+    assert!(
+        run(&mut ctx, "x = 1\n").is_err(),
+        "a baseline without a function is refused before anything is stored"
+    );
+    assert!(ctx.reg.get_task("mine").unwrap().is_none());
+
+    let out = run(&mut ctx, "def solve(offset):\n    return 5.0\n").unwrap();
+    assert_eq!(out["task_id"], "mine");
+    assert!(out["baseline"]["card_id"].is_string());
+    assert_eq!(out["campaign"]["steps_executed"], 3);
+    assert!(out["best_code"].as_str().is_some_and(|c| !c.is_empty()));
+    // The demo sandbox invents scores, so no held-out claim is made.
+    assert_eq!(out["holdout"]["verdict"], "not_supported");
+
+    assert!(
+        run(&mut ctx, "def solve(offset):\n    return 6.0\n").is_err(),
+        "a task that already has cards is not overwritten"
+    );
+}

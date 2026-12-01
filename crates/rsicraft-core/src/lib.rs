@@ -131,6 +131,28 @@ pub enum Command {
         timeout_secs: u64,
         record: bool,
     },
+    /// Re-score a task's baseline card and best card on instances the search
+    /// never saw.
+    Holdout {
+        task_id: String,
+        seed_offset: u64,
+        sandbox_mode: String,
+        timeout_secs: u64,
+    },
+    /// Bring your own function: record it as the baseline of a new task,
+    /// search for a better one, and check the result held out.
+    Optimize {
+        task_id: String,
+        name: Option<String>,
+        description: String,
+        evaluator_script: String,
+        code: String,
+        steps: u32,
+        provider: String,
+        sandbox_mode: String,
+        timeout_secs: u64,
+        seed_offset: u64,
+    },
     DemoSeed,
     Help {
         tab: Option<String>,
@@ -399,6 +421,24 @@ impl Command {
                     record,
                 })
             }
+            "rsi_holdout" => Ok(Self::Holdout {
+                task_id: req_str(args, "task_id")?,
+                seed_offset: opt_u64(args, "seed_offset", DEFAULT_SEED_OFFSET),
+                sandbox_mode: opt_str(args, "sandbox_mode").unwrap_or_else(|| "local".into()),
+                timeout_secs: opt_u64(args, "timeout_secs", 30).clamp(1, 600),
+            }),
+            "rsi_optimize" => Ok(Self::Optimize {
+                task_id: req_str(args, "task_id")?,
+                name: opt_str(args, "name"),
+                description: req_str(args, "description")?,
+                evaluator_script: req_str(args, "evaluator_script")?,
+                code: req_str(args, "code")?,
+                steps: u32::try_from(opt_u64(args, "steps", 16).clamp(1, 64)).unwrap_or(16),
+                provider: opt_str(args, "provider").unwrap_or_else(|| "llama".into()),
+                sandbox_mode: opt_str(args, "sandbox_mode").unwrap_or_else(|| "local".into()),
+                timeout_secs: opt_u64(args, "timeout_secs", 30).clamp(1, 600),
+                seed_offset: opt_u64(args, "seed_offset", DEFAULT_SEED_OFFSET),
+            }),
             "rsi_demo_seed" => Ok(Self::DemoSeed),
             "rsi_help" => Ok(Self::Help {
                 tab: opt_str(args, "tab"),
@@ -608,6 +648,34 @@ pub fn tools() -> Vec<Value> {
                 "record": { "type": "boolean" }
             }),
             &["task_id", "code"],
+        ),
+        tool_def(
+            "rsi_holdout",
+            "Held-out check: re-score a task's baseline card (the first working one) and its best card on instances the search never saw, by running the evaluator with RSI_SEED_OFFSET set. Says whether the search's gain is real or only fits the instances it was scored on. The task's evaluator must read RSI_SEED_OFFSET; otherwise the result is not_supported.",
+            json!({
+                "task_id": { "type": "string" },
+                "seed_offset": { "type": "integer", "description": "Value of RSI_SEED_OFFSET for the check (default 1000, must not be 0)." },
+                "sandbox_mode": { "type": "string", "enum": ["local", "docker"] },
+                "timeout_secs": { "type": "integer" }
+            }),
+            &["task_id"],
+        ),
+        tool_def(
+            "rsi_optimize",
+            "Bring your own function: create a task from a description and an evaluator script, record the given code as its baseline, run a search campaign for a better program, then run the held-out check. Returns the baseline, the best program found with its code, and the held-out verdict. Refuses a task id that already has cards.",
+            json!({
+                "task_id": { "type": "string" },
+                "name": { "type": "string" },
+                "description": { "type": "string", "description": "What the function must do and how it is scored; this is what the model reads." },
+                "evaluator_script": { "type": "string", "description": "Evaluator source: imports candidate, prints RSI_METRIC_JSON={...}. Read RSI_SEED_OFFSET to make the held-out check possible." },
+                "code": { "type": "string", "description": "Your current implementation, recorded as the baseline." },
+                "steps": { "type": "integer", "description": "Search steps (1..=64, default 16)." },
+                "provider": { "type": "string", "enum": ["llama", "demo"] },
+                "sandbox_mode": { "type": "string", "enum": ["demo", "local", "docker"] },
+                "timeout_secs": { "type": "integer" },
+                "seed_offset": { "type": "integer" }
+            }),
+            &["task_id", "description", "evaluator_script", "code"],
         ),
         tool_def(
             "rsi_demo_seed",
@@ -958,6 +1026,129 @@ pub fn plan_step(
         parent_b_id: parent_b.map(|p| p.card_id),
         demo_step_index: bounds.total_cards.saturating_add(1),
     })
+}
+
+/// `RSI_SEED_OFFSET` the held-out check uses unless told otherwise.
+pub const DEFAULT_SEED_OFFSET: u64 = 1000;
+
+/// Held-out check of a task: score the baseline card (the first working one,
+/// which is the user's own function after `optimize`) and the best card again
+/// with `RSI_SEED_OFFSET` set, so the evaluator builds instances no search
+/// step saw. The verdict compares the two held-out scores.
+///
+/// Nothing is recorded. A task whose evaluator never reads `RSI_SEED_OFFSET`
+/// would be scored on the same instances again, which proves nothing, so the
+/// answer for it is `not_supported`; the demo sandbox invents scores and is
+/// refused the same way.
+pub fn holdout_check(
+    ctx: &Ctx,
+    task_id: &str,
+    seed_offset: u64,
+    sandbox_mode: &str,
+    timeout_secs: u64,
+) -> Result<Value, String> {
+    let sandbox_mode = normalize_sandbox_mode(sandbox_mode)?;
+    let task = ctx
+        .reg
+        .get_task(task_id)
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| format!("task '{task_id}' not found"))?;
+    let unsupported = |reason: &str| {
+        Ok(json!({
+            "task_id": task_id,
+            "verdict": "not_supported",
+            "reason": reason,
+        }))
+    };
+    if seed_offset == 0 {
+        return Err("seed_offset 0 is what the search itself runs with; give another value".into());
+    }
+    if sandbox_mode == "demo" {
+        return unsupported("the demo sandbox invents scores; run the search and the check with sandbox_mode local or docker");
+    }
+    if !task.evaluator_script.contains("RSI_SEED_OFFSET") {
+        return unsupported("the task's evaluator never reads RSI_SEED_OFFSET, so it would score the same instances again. Make it build its instances from seeds shifted by int(os.environ.get('RSI_SEED_OFFSET', '0')); see tasks/pack-v3 and help tab 'tasks'");
+    }
+    let (Some(baseline), Some(best)) = (
+        ctx.reg
+            .working_card(task_id, false)
+            .map_err(|e| e.to_string())?,
+        ctx.reg
+            .working_card(task_id, true)
+            .map_err(|e| e.to_string())?,
+    ) else {
+        return Ok(json!({
+            "task_id": task_id,
+            "verdict": "no_working_card",
+            "reason": "the task has no card that ran and scored above zero",
+        }));
+    };
+
+    let sandbox = SandboxRunner::new(ctx.sandbox.image_tag.clone())
+        .with_env("RSI_SEED_OFFSET", seed_offset.to_string());
+    let score_held_out = |card: &store::ExperienceCard| -> Result<(String, f64), String> {
+        let run = sandbox.evaluate(
+            sandbox_mode,
+            &card.code,
+            &task.evaluator_script,
+            SearchOperator::Draft,
+            None,
+            timeout_secs,
+            1,
+        )?;
+        let score = if run.status == "SUCCESS" {
+            run.primary_score
+        } else {
+            0.0
+        };
+        Ok((run.status, score))
+    };
+    let (baseline_status, baseline_held) = score_held_out(&baseline)?;
+    let same_card = best.card_id == baseline.card_id;
+    let (best_status, best_held) = if same_card {
+        (baseline_status.clone(), baseline_held)
+    } else {
+        score_held_out(&best)?
+    };
+    let verdict = if same_card {
+        "no_better_card"
+    } else if best_held > baseline_held {
+        "improved"
+    } else {
+        "not_improved"
+    };
+    let summary = match verdict {
+        "improved" => format!(
+            "held out, the best card scores {best_held} against {baseline_held} for the baseline: the gain is real"
+        ),
+        "not_improved" => format!(
+            "held out, the best card scores {best_held} against {baseline_held} for the baseline: the gain seen during the search ({} against {}) does not carry over to unseen instances",
+            best.primary_score, baseline.primary_score
+        ),
+        _ => "the search found no card that scores above the baseline".to_string(),
+    };
+    Ok(json!({
+        "task_id": task_id,
+        "seed_offset": seed_offset,
+        "verdict": verdict,
+        "summary": summary,
+        "baseline": {
+            "card_id": baseline.card_id,
+            "operator": baseline.operator_used,
+            "score_in_search": baseline.primary_score,
+            "score_held_out": baseline_held,
+            "status_held_out": baseline_status,
+        },
+        "best": {
+            "card_id": best.card_id,
+            "operator": best.operator_used,
+            "score_in_search": best.primary_score,
+            "score_held_out": best_held,
+            "status_held_out": best_status,
+        },
+        "gain_in_search": best.primary_score - baseline.primary_score,
+        "gain_held_out": best_held - baseline_held,
+    }))
 }
 
 /// Most entries one prompt carries as experience memory.
@@ -1826,6 +2017,103 @@ pub fn dispatch(ctx: &mut Ctx, cmd: Command) -> Result<Value, String> {
             )?;
             let result = run_evaluate(&plan, &ctx.sandbox)?;
             commit_evaluate(ctx, &plan, &result)
+        }
+        Command::Holdout {
+            task_id,
+            seed_offset,
+            sandbox_mode,
+            timeout_secs,
+        } => holdout_check(ctx, &task_id, seed_offset, &sandbox_mode, timeout_secs),
+        Command::Optimize {
+            task_id,
+            name,
+            description,
+            evaluator_script,
+            code,
+            steps,
+            provider,
+            sandbox_mode,
+            timeout_secs,
+            seed_offset,
+        } => {
+            let existing = ctx
+                .reg
+                .get_task_score_bounds(&task_id)
+                .map_err(|e| e.to_string())?;
+            if existing.total_cards > 0 {
+                return Err(format!(
+                    "task '{task_id}' already has {} cards; choose a new task id, or continue it with campaign",
+                    existing.total_cards
+                ));
+            }
+            if !PromptBuilder::looks_like_program(
+                &code,
+                CodeLanguage::from_evaluator(&evaluator_script).unwrap_or(CodeLanguage::Python),
+            ) {
+                return Err("the baseline code defines no top-level function".into());
+            }
+            ctx.reg
+                .upsert_task(
+                    &task_id,
+                    name.as_deref().unwrap_or(&task_id),
+                    &description,
+                    &evaluator_script,
+                )
+                .map_err(|e| e.to_string())?;
+            let plan = plan_evaluate(
+                ctx,
+                &task_id,
+                &code,
+                SearchOperator::Draft,
+                None,
+                None,
+                &sandbox_mode,
+                timeout_secs,
+                true,
+            )?;
+            let seed_result = run_evaluate(&plan, &ctx.sandbox)?;
+            let seed = commit_evaluate(ctx, &plan, &seed_result)?;
+            let campaign = dispatch(
+                ctx,
+                Command::Campaign {
+                    task_id: task_id.clone(),
+                    steps,
+                    provider,
+                    sandbox_mode: sandbox_mode.clone(),
+                    timeout_secs,
+                },
+            )?;
+            let holdout = holdout_check(ctx, &task_id, seed_offset, &sandbox_mode, timeout_secs)?;
+            // The same card the held-out check scored: the highest score, the
+            // earliest card on a tie. The frontier ranks by utility and can
+            // name a different card with an equal score.
+            let best = ctx
+                .reg
+                .working_card(&task_id, true)
+                .map_err(|e| e.to_string())?;
+            Ok(json!({
+                "task_id": task_id,
+                "baseline": {
+                    "card_id": seed.get("card_id"),
+                    "status": seed_result.status,
+                    "score": seed_result.primary_score,
+                },
+                "campaign": {
+                    "steps_requested": campaign.get("steps_requested"),
+                    "steps_executed": campaign.get("steps_executed"),
+                    "steps_skipped": campaign.get("steps_skipped"),
+                    "aborted": campaign.get("aborted"),
+                    "error": campaign.get("error"),
+                    "skipped": campaign.get("skipped"),
+                },
+                "best": best.as_ref().map(|c| json!({
+                    "card_id": c.card_id,
+                    "operator": c.operator_used,
+                    "score": c.primary_score,
+                })),
+                "holdout": holdout,
+                "best_code": best.map(|c| c.code),
+            }))
         }
         Command::DemoSeed => {
             let st = ctx.reg.status().map_err(|e| e.to_string())?;

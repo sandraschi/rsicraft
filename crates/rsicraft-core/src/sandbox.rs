@@ -79,12 +79,17 @@ pub fn calculate_sample_std(scores: &[f64], mean: f64) -> f64 {
 
 pub struct SandboxRunner {
     pub image_tag: String,
+    /// Extra environment variables for the evaluator process, in every real
+    /// backend. The held-out check uses it to pass `RSI_SEED_OFFSET`. Empty
+    /// for a search.
+    pub extra_env: Vec<(String, String)>,
 }
 
 impl Default for SandboxRunner {
     fn default() -> Self {
         Self {
             image_tag: DEFAULT_DOCKER_IMAGE.to_string(),
+            extra_env: Vec::new(),
         }
     }
 }
@@ -243,7 +248,15 @@ impl SandboxRunner {
     pub fn new(image_tag: impl Into<String>) -> Self {
         Self {
             image_tag: image_tag.into(),
+            extra_env: Vec::new(),
         }
+    }
+
+    /// The same runner with one more environment variable for the evaluator.
+    #[must_use]
+    pub fn with_env(mut self, key: impl Into<String>, value: impl Into<String>) -> Self {
+        self.extra_env.push((key.into(), value.into()));
+        self
     }
 
     /// Parse the last `RSI_METRIC_JSON={"status": "SUCCESS", "score": ...}` line.
@@ -355,10 +368,16 @@ impl SandboxRunner {
             "--read-only",
             "--tmpfs",
             "/tmp:rw,noexec,nosuid,size=64m",
-            &self.image_tag,
+        ]);
+        // Only the held-out check sets any: `-e RSI_SEED_OFFSET=<n>`.
+        for (key, value) in &self.extra_env {
+            cmd.arg("-e").arg(format!("{key}={value}"));
+        }
+        cmd.args([
+            self.image_tag.as_str(),
             "python3",
             "-c",
-            &py_harness,
+            py_harness.as_str(),
         ]);
         let deadline = Duration::from_secs(timeout_secs).saturating_add(DOCKER_STARTUP_GRACE);
         let run = run_captured(
@@ -516,6 +535,7 @@ impl SandboxRunner {
         evaluator_script: &str,
         timeout_secs: u64,
         trials: u32,
+        extra_env: &[(String, String)],
     ) -> Result<SandboxExecutionResult, String> {
         const BACKEND: &str = "local-rust";
         let start = Instant::now();
@@ -605,7 +625,9 @@ impl SandboxRunner {
 
         for i in 0..n_trials {
             let mut run_cmd = ProcessCommand::new(&runner_bin);
-            run_cmd.current_dir(dir);
+            run_cmd
+                .current_dir(dir)
+                .envs(extra_env.iter().map(|(k, v)| (k.as_str(), v.as_str())));
             let run = run_captured(
                 &mut run_cmd,
                 dir,
@@ -665,6 +687,7 @@ impl SandboxRunner {
         evaluator_script: &str,
         timeout_secs: u64,
         trials: u32,
+        extra_env: &[(String, String)],
     ) -> Result<SandboxExecutionResult, String> {
         let n_trials = trials.max(1);
         if Self::is_rust_candidate(candidate_code, evaluator_script) {
@@ -673,6 +696,7 @@ impl SandboxRunner {
                 evaluator_script,
                 timeout_secs,
                 n_trials,
+                extra_env,
             );
         }
         const BACKEND: &str = "local";
@@ -690,7 +714,8 @@ impl SandboxRunner {
             let mut cmd = ProcessCommand::new(&py_bin);
             cmd.args(["-B", "evaluator.py"])
                 .current_dir(scratch.path())
-                .env("PYTHONIOENCODING", "utf-8");
+                .env("PYTHONIOENCODING", "utf-8")
+                .envs(extra_env.iter().map(|(k, v)| (k.as_str(), v.as_str())));
             let run = run_captured(
                 &mut cmd,
                 scratch.path(),
@@ -836,9 +861,13 @@ impl SandboxRunner {
             "docker" | "live" => {
                 self.run_docker_evaluation(candidate_code, evaluator_script, timeout_secs, n_trials)
             }
-            "local" | "python" => {
-                Self::run_local_evaluation(candidate_code, evaluator_script, timeout_secs, n_trials)
-            }
+            "local" | "python" => Self::run_local_evaluation(
+                candidate_code,
+                evaluator_script,
+                timeout_secs,
+                n_trials,
+                &self.extra_env,
+            ),
             "demo" => Ok(Self::run_demo_evaluation(
                 candidate_code,
                 operator,

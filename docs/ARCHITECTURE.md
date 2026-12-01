@@ -16,7 +16,7 @@ flowchart TD
 
     subgraph L2["L2: crates/rsicraft-mcp (CLI & MCP Stdio Server)"]
         CLI["Clap CLI (--json / tabular)"]
-        MCP["MCP 2026-07-28 Stdio Server (26 Tools)"]
+        MCP["MCP 2026-07-28 Stdio Server (29 Tools)"]
     end
 
         subgraph L1["L1: crates/rsicraft-core (Engine and Store)"]
@@ -65,6 +65,7 @@ To prevent the evolutionary search loop from selecting measurement noise or tran
 - **Compile once, run N times:** The candidate compiles as an rlib (`rustc --crate-type=rlib --crate-name=candidate`). The evaluator compiles to a binary that links that rlib. The binary then runs $N$ times. Evolutionary steps call this with `trials = 1`.
 - **Statistical Metric Extraction:** Computes sample mean ($\bar{s}$), sample standard deviation ($s$), and logs `runs_count` directly into the database card telemetry.
 - **Air-Gapped Docker Mode:** Evaluates Python candidates inside containers (`sandboxes/Dockerfile.evaluator`) with `--network none`, `--read-only`, `--cap-drop ALL`, `--security-opt no-new-privileges`, `--user 10000:10001`, `--pids-limit 256`, `--memory 4g`, `--cpus 4`, and a 50 ms polling reaper.
+- **Held-out check:** `rsi_holdout` runs the same backends with one extra environment variable for the evaluator, `RSI_SEED_OFFSET`. In Docker mode that is `-e RSI_SEED_OFFSET=<n>` before the image name; no other flag changes. A search never sets it.
 
 ### 2.2 Content-Addressable Storage and Utility Selector (`store/`)
 - **Stigmergic Persistence:** SQLite WAL engine (`schema.sql`) maintains relational tables for `tasks`, `experience_cards`, and materialized `task_frontiers`.

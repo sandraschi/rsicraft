@@ -1,4 +1,4 @@
-# Complete 26-Tool Reference: RSICraft (`MCP 2026-07-28` & CLI)
+# Complete 29-Tool Reference: RSICraft (`MCP 2026-07-28` & CLI)
 
 **Navigation:** [README](../README.md) · [Architecture](ARCHITECTURE.md) · [Configuration](CONFIGURATION.md) · [10-tab manual](../HELP.md) · [RSI Limits & Benchmarking](RSI_ENGINEERING_LIMITS_AND_BENCHMARKING.md) · [Bostrom & Yudkowsky Analysis](BOSTROM_YUDKOWSKY_AND_RSI_REALITY.md)
 
@@ -114,3 +114,23 @@ Exports the curated SFT traces of a task as chat JSONL and runs `sandboxes/train
 
 ### `rsi_promote_gate` (CLI: `rsicraft promote --task-id <id> --candidate <alias> [--baseline <alias>] [--trials <n>] [--steps <n>] [--sandbox-mode <local|docker>] [--timeout-secs <n>]`)
 A/B gate between two model aliases the endpoint already serves. CLI `--candidate` and `--baseline` map to MCP `candidate_alias` and `baseline_alias`. `trials` is clamped to 3..=20 (default 5). `steps` is clamped to 1..=64 (default 6). `sandbox_mode` defaults to `local`. `timeout_secs` defaults to 30. Runs that many fresh searches per model on scratch copies of the task, interleaved. Promotes the candidate alias on the task (and increments `active_model_gen`) only if Welch $t \ge 2$. `candidate_alias` is required. The demo sandbox is rejected. The gate does not load an adapter.
+
+---
+
+## 7. Bring Your Own Function and the Held-Out Check
+
+### `rsi_optimize` (CLI: `rsicraft optimize --task-id <id> --description <text> | --description-file <path> --evaluator-file <path> --code-file <path> [--steps <n>] [--provider <llama|demo>] [--sandbox-mode <local|docker|demo>] [--timeout-secs <n>] [--seed-offset <n>] [--out <path>]`)
+Creates a task from the description and the evaluator, records the given code as its baseline card, runs a `steps`-step campaign (`1..=64`, default 16) and then the held-out check. Returns the baseline, the campaign summary, the best card with its code (`best_code`) and the held-out result. `--out` writes the best program to a file. Refuses a task id that already has cards, and a baseline without a top-level function. The MCP tool takes `description`, `evaluator_script` and `code` as text.
+
+### `rsi_holdout` (CLI: `rsicraft holdout --task-id <id> [--seed-offset <n>] [--sandbox-mode <local|docker>] [--timeout-secs <n>]`)
+Scores the baseline card (the first one that ran and scored above zero; after `optimize` that is your own function) and the best card again with the environment variable `RSI_SEED_OFFSET` set (default 1000), so the evaluator builds instances no search step saw. Nothing is recorded. Verdicts:
+
+| Verdict | Meaning |
+| :--- | :--- |
+| `improved` | Held out, the best card scores above the baseline. The gain is real. |
+| `not_improved` | The best card won during the search but does not beat the baseline on unseen instances. The search fitted its own test instances. |
+| `no_better_card` | The search found nothing that scores above the baseline. |
+| `no_working_card` | No card ran and scored above zero. |
+| `not_supported` | The evaluator never reads `RSI_SEED_OFFSET`, or the sandbox is `demo`. Nothing was run. |
+
+To make an evaluator support the check, build its instances from seeds shifted by `int(os.environ.get("RSI_SEED_OFFSET", "0"))`; a search always runs with 0. `tasks/pack-v2` and `tasks/pack-v3` show the pattern. In Docker mode the variable is passed with `-e`; that path has not been run on Goliath, where the evaluator image is not built.

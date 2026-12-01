@@ -1873,7 +1873,7 @@ impl RsiCraftApp {
                                 ui.label("CLI (rsicraft): every verb accepts --json and routes through the same Command::dispatch bus:");
                                 ui.monospace("rsicraft --json status\nrsicraft probe\nrsicraft campaign --task-id primes --steps 8 --provider llama --sandbox-mode local\nrsicraft frontier --task-id primes\nrsicraft help-tabs --tab troubleshoot");
                                 ui.separator();
-                                ui.label("MCP Server (rsicraft mcp): pure-Rust MCP 2026-07-28 stdio server with 27 tools (rsi_* / rsi.* + rsicraft_skill_read) and resources/list + resources/read.");
+                                ui.label("MCP Server (rsicraft mcp): pure-Rust MCP 2026-07-28 stdio server with 29 tools (rsi_* / rsi.* + rsicraft_skill_read) and resources/list + resources/read.");
                             }
                             HelpCenterTab::TipsTricks => {
                                 ui.heading("Tips & Tricks");
@@ -1954,7 +1954,7 @@ impl RsiCraftApp {
                 }
                 StudioDialog::About => {
                     ui.heading(format!("RSICraft {VERSION}"));
-                    ui.label("Core engine, 27-tool CLI and MCP server, egui studio.");
+                    ui.label("Core engine, 29-tool CLI and MCP server, egui studio.");
                     ui.label(
                         "Search is measured. No generation has been trained. The menu bar is this window's tier-4 shell.",
                     );
@@ -4716,13 +4716,13 @@ fn main() {
                 })
                 .is_ok()
             && app.view_mode == ViewMode::Cards
-            && tools().len() == 27
+            && tools().len() == 29
             && app.menu_action("frontier").is_ok()
             && app.menu_action("about").is_ok()
             && app.active_dialog == Some(StudioDialog::About);
         if ok {
             println!(
-                "smoke: ok (rsicraft-app {VERSION}, default_view=cards, tools=27, help_tabs={}, menu=8)",
+                "smoke: ok (rsicraft-app {VERSION}, default_view=cards, tools=29, help_tabs={}, menu=8)",
                 rsicraft_core::help::tab_ids().len()
             );
             std::process::exit(0);
@@ -4796,7 +4796,7 @@ mod tests {
         assert_eq!(app.view_mode, ViewMode::Cards);
         let st = app.exec(Command::Status).unwrap();
         assert_eq!(st["cards_count"], 4);
-        assert_eq!(tools().len(), 27);
+        assert_eq!(tools().len(), 29);
     }
 
     #[test]

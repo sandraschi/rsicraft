@@ -115,8 +115,16 @@ enum Cmd {
     Evaluate {
         #[arg(long)]
         task_id: String,
+        /// Candidate source as text (awkward in shells; prefer --code-file).
+        #[arg(
+            long,
+            conflicts_with = "code_file",
+            required_unless_present = "code_file"
+        )]
+        code: Option<String>,
+        /// Read the candidate from a file.
         #[arg(long)]
-        code: String,
+        code_file: Option<PathBuf>,
         #[arg(long, default_value = "DRAFT")]
         operator: String,
         #[arg(long, default_value = "demo")]
@@ -125,6 +133,54 @@ enum Cmd {
         timeout_secs: u64,
         #[arg(long)]
         no_record: bool,
+    },
+    /// Held-out check: re-score the baseline card and the best card of a task on instances the search never saw.
+    Holdout {
+        #[arg(long)]
+        task_id: String,
+        /// Value of RSI_SEED_OFFSET for the check; the search itself runs with 0.
+        #[arg(long, default_value_t = 1000)]
+        seed_offset: u64,
+        #[arg(long, default_value = "local")]
+        sandbox_mode: String,
+        #[arg(long, default_value_t = 30)]
+        timeout_secs: u64,
+    },
+    /// Bring your own function: record it as the baseline of a new task, search for a better one, check the result held out.
+    Optimize {
+        #[arg(long)]
+        task_id: String,
+        #[arg(long)]
+        name: Option<String>,
+        /// What the function must do and how it is scored; this is what the model reads.
+        #[arg(
+            long,
+            conflicts_with = "description_file",
+            required_unless_present = "description_file"
+        )]
+        description: Option<String>,
+        /// Read the description from a text file.
+        #[arg(long)]
+        description_file: Option<PathBuf>,
+        /// Evaluator script: imports candidate and prints RSI_METRIC_JSON={...}.
+        #[arg(long)]
+        evaluator_file: PathBuf,
+        /// Your current implementation.
+        #[arg(long)]
+        code_file: PathBuf,
+        #[arg(long, default_value_t = 16)]
+        steps: u32,
+        #[arg(long, default_value = "llama")]
+        provider: String,
+        #[arg(long, default_value = "local")]
+        sandbox_mode: String,
+        #[arg(long, default_value_t = 30)]
+        timeout_secs: u64,
+        #[arg(long, default_value_t = 1000)]
+        seed_offset: u64,
+        /// Write the best program found to this file.
+        #[arg(long)]
+        out: Option<PathBuf>,
     },
     /// Seed an empty database with the 'opt-synth' (Vector Max) demo benchmark and 4 evolutionary cards.
     DemoSeed,
@@ -276,6 +332,16 @@ fn obj(pairs: Vec<(&str, Option<Value>)>) -> Value {
     Value::Object(m)
 }
 
+/// A text argument given either inline or as a file to read.
+fn text_or_file(text: Option<String>, file: Option<PathBuf>, what: &str) -> Result<String, String> {
+    match (text, file) {
+        (_, Some(path)) => std::fs::read_to_string(&path)
+            .map_err(|e| format!("cannot read {what} file {}: {e}", path.display())),
+        (Some(s), None) => Ok(s),
+        (None, None) => Err(format!("give the {what} as text or as a file")),
+    }
+}
+
 fn to_tool(cmd: Cmd) -> Result<(&'static str, Value), String> {
     Ok(match cmd {
         Cmd::Status => ("rsi_status", json!({})),
@@ -370,6 +436,7 @@ fn to_tool(cmd: Cmd) -> Result<(&'static str, Value), String> {
         Cmd::Evaluate {
             task_id,
             code,
+            code_file,
             operator,
             sandbox_mode,
             timeout_secs,
@@ -378,12 +445,71 @@ fn to_tool(cmd: Cmd) -> Result<(&'static str, Value), String> {
             "rsi_evaluate",
             json!({
                 "task_id": task_id,
-                "code": code,
+                "code": text_or_file(code, code_file, "code")?,
                 "operator": operator,
                 "sandbox_mode": sandbox_mode,
                 "timeout_secs": timeout_secs,
                 "record": !no_record,
             }),
+        ),
+        Cmd::Holdout {
+            task_id,
+            seed_offset,
+            sandbox_mode,
+            timeout_secs,
+        } => (
+            "rsi_holdout",
+            json!({
+                "task_id": task_id,
+                "seed_offset": seed_offset,
+                "sandbox_mode": sandbox_mode,
+                "timeout_secs": timeout_secs,
+            }),
+        ),
+        Cmd::Optimize {
+            task_id,
+            name,
+            description,
+            description_file,
+            evaluator_file,
+            code_file,
+            steps,
+            provider,
+            sandbox_mode,
+            timeout_secs,
+            seed_offset,
+            out: _,
+        } => (
+            "rsi_optimize",
+            obj(vec![
+                ("task_id", Some(json!(task_id))),
+                ("name", name.map(Value::String)),
+                (
+                    "description",
+                    Some(json!(text_or_file(
+                        description,
+                        description_file,
+                        "description"
+                    )?)),
+                ),
+                (
+                    "evaluator_script",
+                    Some(json!(text_or_file(
+                        None,
+                        Some(evaluator_file),
+                        "evaluator"
+                    )?)),
+                ),
+                (
+                    "code",
+                    Some(json!(text_or_file(None, Some(code_file), "code")?)),
+                ),
+                ("steps", Some(json!(steps))),
+                ("provider", Some(json!(provider))),
+                ("sandbox_mode", Some(json!(sandbox_mode))),
+                ("timeout_secs", Some(json!(timeout_secs))),
+                ("seed_offset", Some(json!(seed_offset))),
+            ]),
         ),
         Cmd::DemoSeed => ("rsi_demo_seed", json!({})),
         Cmd::Diff { card_a, card_b } => (
@@ -727,10 +853,10 @@ fn run_cli_smoke(db: Option<PathBuf>) -> Result<(), String> {
         },
     )?;
     let n = tools().len();
-    if n != 27 {
-        return Err(format!("expected 27 tools, found {n}"));
+    if n != 29 {
+        return Err(format!("expected 29 tools, found {n}"));
     }
-    println!("smoke: ok (rsicraft {VERSION}, tools=27)");
+    println!("smoke: ok (rsicraft {VERSION}, tools=29)");
     Ok(())
 }
 
@@ -915,6 +1041,11 @@ fn main() -> ExitCode {
     } else {
         None
     };
+    let best_code_path = if let Cmd::Optimize { out: Some(p), .. } = &cmd {
+        Some(p.clone())
+    } else {
+        None
+    };
     let json_out = cli.json;
     let res = to_tool(cmd)
         .and_then(|(name, args)| Command::from_tool(name, &args))
@@ -922,6 +1053,15 @@ fn main() -> ExitCode {
 
     match res {
         Ok(v) => {
+            if let (Some(p), Some(code)) =
+                (&best_code_path, v.get("best_code").and_then(Value::as_str))
+            {
+                if let Err(e) = std::fs::write(p, code) {
+                    eprintln!("rsicraft optimize: failed to write to {}: {e}", p.display());
+                    return ExitCode::FAILURE;
+                }
+                eprintln!("[rsicraft] best program written to {}", p.display());
+            }
             if let Some(p) = export_path {
                 let s = serde_json::to_string_pretty(&v).unwrap_or_default();
                 if let Err(e) = std::fs::write(&p, s) {
@@ -977,7 +1117,7 @@ mod tests {
 
         let list =
             handle_line(&mut h, r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#).unwrap();
-        assert_eq!(list["result"]["tools"].as_array().map(Vec::len), Some(27));
+        assert_eq!(list["result"]["tools"].as_array().map(Vec::len), Some(29));
 
         let res_list = handle_line(
             &mut h,
@@ -1107,6 +1247,39 @@ mod tests {
                 candidate: None,
             },
         ];
+        let scratch =
+            std::env::temp_dir().join(format!("rsicraft-verb-test-{}.txt", std::process::id()));
+        std::fs::write(&scratch, "def solve():\n    return 1\n").unwrap();
+        let mut verbs = verbs;
+        verbs.push(Cmd::Holdout {
+            task_id: "opt-synth".into(),
+            seed_offset: 1000,
+            sandbox_mode: "local".into(),
+            timeout_secs: 30,
+        });
+        verbs.push(Cmd::Optimize {
+            task_id: "mine".into(),
+            name: None,
+            description: Some("Write solve().".into()),
+            description_file: None,
+            evaluator_file: scratch.clone(),
+            code_file: scratch.clone(),
+            steps: 4,
+            provider: "demo".into(),
+            sandbox_mode: "demo".into(),
+            timeout_secs: 30,
+            seed_offset: 1000,
+            out: None,
+        });
+        verbs.push(Cmd::Evaluate {
+            task_id: "opt-synth".into(),
+            code: None,
+            code_file: Some(scratch.clone()),
+            operator: "DRAFT".into(),
+            sandbox_mode: "demo".into(),
+            timeout_secs: 30,
+            no_record: true,
+        });
         let known: Vec<String> = tools()
             .iter()
             .filter_map(|t| t["name"].as_str().map(str::to_string))

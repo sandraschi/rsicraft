@@ -11,7 +11,7 @@ Generated from the built-in help by `scripts/build-help-docs.ps1`. The same text
 - [5. Connecting a model](#5-connecting-a-model): rsicraft works with any OpenAI-compatible chat server. Setup for the common local servers, the settings that matter, and what happens when the server fails.
 - [6. Writing a task](#6-writing-a-task): A task is a description for the model and an evaluator script that scores what the model wrote. How to write both so the scores mean something.
 - [7. How the search works](#7-how-the-search-works): What happens in one step, how parents are chosen, what is stored, and the sandbox modes.
-- [8. Tools and commands](#8-tools-and-commands): All 26 MCP tools (rsi_* or dotted rsi.* names) and the matching command-line verbs. Every CLI verb accepts --json.
+- [8. Tools and commands](#8-tools-and-commands): All 29 MCP tools (rsi_* or dotted rsi.* names) and the matching command-line verbs. Every CLI verb accepts --json.
 - [9. Troubleshooting](#9-troubleshooting): Model server errors are printed as "[llm:<class>] what happened | fix: what to do". Look up the class here. Sandbox and studio problems follow.
 - [10. FAQ](#10-faq): Short answers to the questions people ask first.
 
@@ -43,7 +43,7 @@ It is not recursive self-improvement in the strong sense. The tab "What is RSI?"
 
 - Desktop studio (rsicraft-app): visual. Start runs, watch each step in the Live Run panel, explore the lineage graph and the code of every candidate.
 - Command line (rsicraft): for scripts and benchmarks. Every command accepts --json.
-- MCP server (rsicraft mcp): lets Claude or another agent drive searches through 26 tools.
+- MCP server (rsicraft mcp): lets Claude or another agent drive searches through 29 tools.
 
 All three use the same engine and the same database file.
 
@@ -462,7 +462,7 @@ None of this is needed for normal searches.
 
 ## 8. Tools and commands
 
-*All 26 MCP tools (rsi_* or dotted rsi.* names) and the matching command-line verbs. Every CLI verb accepts --json.*
+*All 29 MCP tools (rsi_* or dotted rsi.* names) and the matching command-line verbs. Every CLI verb accepts --json.*
 
 ### System, provider and help
 
@@ -495,6 +495,8 @@ rsicraft import --file primes.json
 - rsi_step (step): one step with a chosen operator.
 - rsi_campaign (campaign): several steps; checks the provider first.
 - rsi_evaluate (evaluate): score code you supply, optionally recording it.
+- rsi_optimize (optimize): bring your own function. Give a description, an evaluator file and your current code; it records your code as the baseline, searches for a better program and runs the held-out check. --out writes the best program to a file.
+- rsi_holdout (holdout): held-out check. Scores the baseline card and the best card of a task again with RSI_SEED_OFFSET set, on instances the search never saw, and says whether the gain is real. The evaluator must build its instances from seeds shifted by RSI_SEED_OFFSET (tasks/pack-v2 and pack-v3 do); otherwise the answer is not_supported.
 - rsi_demo_seed (demo-seed): a demo task with four cards, on an empty database.
 
 ```text

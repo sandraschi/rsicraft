@@ -150,7 +150,7 @@ pub fn all_help_tabs() -> Vec<HelpTab> {
                     - Command line (rsicraft): for scripts and benchmarks. Every command
                     accepts --json.
                     - MCP server (rsicraft mcp): lets Claude or another agent drive searches
-                    through 26 tools.
+                    through 29 tools.
 
                     All three use the same engine and the same database file."##,
                     Some(
@@ -767,7 +767,7 @@ pub fn all_help_tabs() -> Vec<HelpTab> {
             "api",
             "8. Tools and commands",
             "MCP + CLI",
-            r##"All 26 MCP tools (rsi_* or dotted rsi.* names) and the matching command-line
+            r##"All 29 MCP tools (rsi_* or dotted rsi.* names) and the matching command-line
             verbs. Every CLI verb accepts --json."##,
             vec![
                 sec(
@@ -794,6 +794,15 @@ pub fn all_help_tabs() -> Vec<HelpTab> {
                     r##"- rsi_step (step): one step with a chosen operator.
                     - rsi_campaign (campaign): several steps; checks the provider first.
                     - rsi_evaluate (evaluate): score code you supply, optionally recording it.
+                    - rsi_optimize (optimize): bring your own function. Give a description, an
+                    evaluator file and your current code; it records your code as the baseline,
+                    searches for a better program and runs the held-out check. --out writes the
+                    best program to a file.
+                    - rsi_holdout (holdout): held-out check. Scores the baseline card and the
+                    best card of a task again with RSI_SEED_OFFSET set, on instances the search
+                    never saw, and says whether the gain is real. The evaluator must build its
+                    instances from seeds shifted by RSI_SEED_OFFSET (tasks/pack-v2 and pack-v3
+                    do); otherwise the answer is not_supported.
                     - rsi_demo_seed (demo-seed): a demo task with four cards, on an empty
                     database."##,
                     Some("rsicraft step --task-id primes --operator IMPROVE --provider llama --sandbox-mode local\nrsicraft campaign --task-id primes --steps 8 --provider llama --sandbox-mode local\nrsicraft evaluate --task-id primes --code \"def solve(n): return 0\" --sandbox-mode local --no-record"),

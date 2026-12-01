@@ -45,7 +45,7 @@ rsicraft hyperparams --w-score 0.60 --w-delta 0.30 --w-novelty 0.10
 | :--- | :--- | :--- |
 | `"demo"` | Deterministic in-memory Rust oracle | Fast unit tests, CI gates, and offline smoke tests without GPU or Docker dependencies. |
 | `"local"` | Ephemeral temporary directory + Python 3.12 or native Rust (`rustc`) + host-side watchdog reaper. **Convenience backend**: candidate runs with host user privileges. | Rapid local development and testing with models and tasks you control when Docker Desktop is stopped. |
-| `"docker"` | Non-root container (`--network none --read-only --user 10000:10001 --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 4g --cpus 4`). Payload delivered over `stdin`. | Production long-horizon evolutionary synthesis requiring strict kernel, filesystem, and network containment. |
+| `"docker"` | Non-root container (`--network none --read-only --user 10000:10001 --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 4g --cpus 4`; the held-out check adds `-e RSI_SEED_OFFSET=<n>` and nothing else). Payload delivered over `stdin`. | Production long-horizon evolutionary synthesis requiring strict kernel, filesystem, and network containment. |
 
 ---
 
