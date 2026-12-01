@@ -3,7 +3,7 @@
   "name": "rsicraft",
   "display_name": "RsiCraft",
   "version": "__VERSION__",
-  "description": "rsicraft L3: Native eframe/egui 0.37 GPU Desktop Studio for Sovereign Recursive Self-Improvement on RTX 4090.",
+  "description": "rsicraft MCP server: local evolutionary code search. A local model drafts, repairs, improves and recombines programs against a scoring script you define. Modelled on the search half of Frontis-MA1 / OpenMLE; it does not train models.",
   "author": {
     "name": "Sandra Schipal",
     "url": "https://github.com/sandraschi"

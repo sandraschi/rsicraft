@@ -41,7 +41,9 @@ The screenshots show a real search, not demo data: 12 steps on the `primes` task
 
 ## Install
 
-There is no installer download yet; the v0.3.1 release contains only the PDF/EPUB brochure. From a checkout on Windows:
+Since v0.4.0 (2026-12-01, a preliminary release) there are downloads on the [releases page](https://github.com/sandraschi/rsicraft/releases): `rsicraft-0.4.0-setup.exe` (per-user installer, the simplest way in), the plain `rsicraft-app.exe` and `rsicraft.exe`, and the `.mcpb` bundle for Claude Desktop. The executables are not code-signed, so Windows SmartScreen asks before the first start. You also need a local model server (Ollama, LM Studio or llama-server) and Python 3 or Docker for the sandbox.
+
+From a checkout on Windows:
 
 ```powershell
 cargo build --release

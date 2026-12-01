@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.4.0 - 2026-12-01 (preliminary release)
+
+First release with downloads (installer, plain executables, mcpb). A local evolutionary code search tool; not recursive self-improvement. Notes of this version alone: `CHANGELOG_LATEST.md`.
+
 - Experience memory: every operator is shown what was tried around its parent (earlier children, ancestors, and for a fresh draft the existing drafts) with score, change and either the attempt's `approach:` comment or the line that says why it failed. Programs now start with that `approach:` comment.
 - Campaign schedule follows the search: three drafts first, a DEBUG chain of at most three steps aimed at the card that just failed, then a draw between a fresh DRAFT (15%), CROSSOVER and IMPROVE. `RSICRAFT_SCHEDULE=cycle` keeps the old fixed cycle as the control arm.
 - Held-out check: `scripts/bench-holdout.ps1` re-scores the first working card and the best card of every bench run on instances the search never saw (`RSI_SEED_OFFSET`, read by the pack-v2 evaluators), so a gain that only fits the search's own test instances shows up as such.

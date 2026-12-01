@@ -3029,7 +3029,7 @@ dependencies = [
 
 [[package]]
 name = "rsicraft-app"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "eframe",
  "rfd",
@@ -3040,7 +3040,7 @@ dependencies = [
 
 [[package]]
 name = "rsicraft-core"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "blake3",
  "rusqlite",
@@ -3054,7 +3054,7 @@ dependencies = [
 
 [[package]]
 name = "rsicraft-mcp"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "clap",
  "rsicraft-core",
