@@ -61,6 +61,13 @@ Full page: [OPENRSI_PARITY_AUDIT.md](OPENRSI_PARITY_AUDIT.md).
 - Median amplification is still 1.03 to 1.05. The gate is not passed.
 - Against the OpenRSI code, the search lacks experience memory in the prompts and a real schedule; the training stack is absent. Those two search items come before any training (they replace items 4 and 5 of the Phase 1 list as the next work).
 
+**Afternoon of 2026-12-01** (audit, section 6): experience memory and a state-driven schedule were built (v0.4.0) and run against the fixed cycle on all of pack-v2, 16 steps, 3 trials, scored on held-out instances.
+
+- In 29 of 30 runs the final best program beats the first working one on unseen instances. Search works and does not merely fit its test instances.
+- Memory and schedule changed nothing measurable about the end point. Both arms reach the same plateau on every task.
+- The amplification gate is retired: it is a ratio to a first card that the schedule itself changes. Compare the held-out score of the final best card between arms, against the spread between trials.
+- pack-v2 saturates within 16 steps for a 27B model. A pack with headroom is the precondition for measuring any further change to the search, and for training.
+
 ---
 
 ## 2. Honest state of rsicraft

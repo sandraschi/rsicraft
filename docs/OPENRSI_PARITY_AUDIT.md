@@ -101,4 +101,57 @@ Neither does the paper show RSI on a 4090. Its 4090 figure is the test-time budg
 4. **One measured generation.** Export real prompts, QLoRA a 9B-class model on the traces of the 27B search (this is distillation and must be called that), serve it, run the promotion gate on the held-out tasks.
 5. Only if step 4 shows a gain: the second generation, trained on the first one's own traces. That, and nothing before it, is the start of a recursive loop.
 
+Status of this list after the afternoon of 2026-12-01: items 1 and 2 are built (v0.4.0) and item 3 was run. Section 6 has the result. It changes the order: the next thing is harder tasks, not training.
+
 A shorter route to an honest result: the released `OpenMLE-SFT-Traces` dataset (about 26.3k traces) can bootstrap step 4 without waiting for rsicraft's own data. Check the dataset card's licence first; the OpenRSI code is CC BY-NC 4.0.
+
+## 6. Gate run with experience memory and the new schedule (2026-12-01, afternoon)
+
+Two arms, run side by side on the same Ollama server: `qwen3.8:27b`, thinking off, all five pack-v2 tasks, 3 trials, 16 steps, 30 s per candidate, local sandbox.
+
+- **New:** v0.4.0 search (experience memory, state-driven schedule).
+- **Control:** the binary of commit 39a5a89 (same prompts, fixed DRAFT, IMPROVE, DEBUG, CROSSOVER cycle, no memory).
+
+Every number below is **held out**: the first working card and the best card of each run were scored again on instances no search step saw (`scripts/bench-holdout.ps1`, seed offset 1000). Raw data: `D:\Dev\repos\temp\rsi_gate_new` and `rsi_gate_control` on Goliath, each with `results.csv` and `holdout.csv`.
+
+### What holds up
+
+| | New | Control |
+| :--- | ---: | ---: |
+| Runs whose best card beats the first working card, held out | 14 of 15 | 15 of 15 |
+| Median held-out amplification (best / first working) | 1.21 | 1.12 |
+| Steps that produced a working card | 202 of 240 | 186 of 240 |
+
+Search works, and the gain is not a fit to the search's own test instances: in 29 of 30 runs the program the search ends with is better than the first working one on unseen instances, and the held-out scores sit where the in-search scores sat.
+
+### What does not
+
+Mean held-out score of the best card, per task (3 trials each):
+
+| Task | New | Control |
+| :--- | ---: | ---: |
+| classify | 80.08 | 79.75 |
+| maxcut | 39.26 | 40.04 |
+| regression | 87.11 | 88.24 |
+| schedule | 259.86 | 261.21 |
+| tsp | 120.43 | 120.58 |
+
+**Experience memory and the new schedule made no measurable difference to where the search ends.** The new arm is ahead on one task and behind on four, and every gap is smaller than the spread between trials of the same arm. Its higher amplification is an artefact: with the new schedule a failed first draft is repaired at once, and that repaired program is often a weaker first working card than the control's (maxcut first card 29.4 against 36.8 on average), which inflates the ratio without raising the end point.
+
+Two things follow.
+
+1. **Amplification is the wrong gate.** It is a ratio of raw scores to a first card that the schedule itself changes. It rewards a bad start. The comparison that means something is the held-out score of the final best card, between arms, against the spread between trials. The 1.5 gate in the plan should be read as retired.
+2. **pack-v2 is too easy to tell search variants apart.** Both arms land on the same plateau on every task (about 40 on maxcut, 262 on schedule, 120 on tsp, 80 on classify). A 27B model reaches that plateau within 16 steps with either harness, so there is no room left in which better memory or scheduling could show. This says nothing about whether they would help on hard tasks; the reference's own evidence for them comes from 12-hour searches on real ML competitions.
+
+Memory and the schedule stay in as the default: they follow the reference design, cost nothing measurable here, and the share of steps that yield a working card is a little higher (84% against 78%, not tested for significance). They are not claimed as an improvement.
+
+### What this makes rsicraft
+
+A local program-search tool that reliably returns a better program than the model's first working answer, checked on unseen instances. On the five test tasks the median gain over the first working program is 12 percent (control) to 21 percent (new), ranging from a few percent to more than double when the first answer is poor. That is useful and it is real. It is not self-improvement of any kind: the model is the same at the end as at the start.
+
+### Next, in order
+
+1. **Tasks with headroom.** Problems where a 27B model's first answer is far from what is reachable and 16 steps do not saturate: larger instances, tighter limits, or a user's own function with its own benchmark. Without them no change to the search can be measured, and training on traces from saturated tasks would teach nothing.
+2. **Bring your own function.** The useful product path: point rsicraft at an existing function and a scoring script, get back a better one with a held-out check built into the tool (today the check is a bench script).
+3. **Fix the repeating DEBUG step.** After a failed repair the next repair often proposes the same fix again.
+4. Only then the training question of section 5, and only on tasks from item 1.

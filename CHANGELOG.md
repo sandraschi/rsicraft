@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Measured v0.4.0's experience memory and schedule against the fixed cycle (pack-v2, 16 steps, 3 trials, held-out scoring; `docs/OPENRSI_PARITY_AUDIT.md` section 6). The final best program beats the first working one on unseen instances in 29 of 30 runs. Memory and schedule made no measurable difference to the end point; pack-v2 saturates. The amplification gate is retired in favour of the held-out score of the final best card.
+
 ## 0.4.0 - 2026-12-01 (preliminary release)
 
 First release with downloads (installer, plain executables, mcpb). A local evolutionary code search tool; not recursive self-improvement. Notes of this version alone: `CHANGELOG_LATEST.md`.
