@@ -38,10 +38,10 @@ Get-ChildItem -LiteralPath $Dir -Directory | ForEach-Object {
             return
         }
         # A card that ran but scored zero (for example every instance over the time
-    # limit) is not a working candidate; dividing by it gave amplifications in
-    # the thousands.
-    $first = @($ok | Where-Object { $_.primary_score -gt 0 })[0]
-    if (-not $first) { $first = $ok[0] }
+        # limit) is not a working candidate; dividing by it gave amplifications in
+        # the thousands.
+        $first = @($ok | Where-Object { $_.primary_score -gt 0 })[0]
+        if (-not $first) { $first = $ok[0] }
         $best = $ok | Sort-Object primary_score -Descending | Select-Object -First 1
         $drafts = @($ok | Where-Object { $_.operator_used -eq 'DRAFT' })
         $bestDraft = if ($drafts.Count) { ($drafts | Measure-Object primary_score -Maximum).Maximum } else { 0 }

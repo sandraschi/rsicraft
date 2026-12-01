@@ -413,7 +413,7 @@ In the studio, steps 2 and 3 run in the background, so the window stays responsi
 - DRAFT (temperature 0.70): a new solution from the description alone.
 - IMPROVE (0.40): make a working parent better.
 - DEBUG (0.20): repair a failed parent, given its error log.
-- CROSSOVER (0.50): combine two different working parents. A campaign cycles DRAFT, IMPROVE, DEBUG, CROSSOVER. DEBUG becomes IMPROVE when there is nothing to repair, and CROSSOVER becomes IMPROVE when there are fewer than two cards.
+- CROSSOVER (0.50): combine two different working parents. A campaign follows the state of the search. It writes three drafts first. A card that just failed is repaired next, by up to three DEBUG steps in a row. Every other step is a fresh DRAFT (15%), a CROSSOVER of two working cards (half of the rest) or an IMPROVE. RSICRAFT_SCHEDULE=cycle brings back the old fixed DRAFT, IMPROVE, DEBUG, CROSSOVER cycle for comparisons. Every operator is also shown what was tried around its parent: earlier children, ancestors, their scores and why failed ones failed. That list is built from the approach comment each program starts with.
 
 ### How parents are chosen
 

@@ -3,16 +3,21 @@
 # split: train
 # description: Write a Python module defining solve(n, edges) where n is the number of vertices (0..n-1) and edges is a list of (u, v) pairs of an undirected graph. Return a list of n values, each 0 or 1, assigning every vertex to one of two sides. The goal is to maximise the number of edges whose endpoints are on different sides. Graphs have 120 vertices and about 700 edges, and each call must return within 3 seconds or it scores zero. Use only the Python standard library. Score is 100 * (cut - m/2) / (m/2) where m is the number of edges, averaged over 3 graphs, so a random assignment scores about 0 and higher is better.
 import json
+import os
 import random
 import time
 
 import candidate
 
+# RSI_SEED_OFFSET shifts every instance seed. A search always runs with 0; the
+# held-out check re-scores finished candidates on instances no search step saw.
+SEED_OFFSET = int(os.environ.get("RSI_SEED_OFFSET", "0"))
+
 LIMIT = 3.0
 
 scores = []
 notes = []
-for seed in (5, 6, 7):
+for seed in [s + SEED_OFFSET for s in (5, 6, 7)]:
     rng = random.Random(seed)
     n = 120
     edges = [(u, v) for u in range(n) for v in range(u + 1, n) if rng.random() < 0.1]

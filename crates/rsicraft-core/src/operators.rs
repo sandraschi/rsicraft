@@ -5,6 +5,7 @@
 
 use serde::{Deserialize, Serialize};
 use std::fmt;
+use std::fmt::Write as _;
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 pub enum SearchOperator {
@@ -93,6 +94,15 @@ impl CodeLanguage {
         }
     }
 
+    /// Line comment marker of the language.
+    #[must_use]
+    pub const fn comment(self) -> &'static str {
+        match self {
+            Self::Python => "#",
+            Self::Rust => "//",
+        }
+    }
+
     const fn contract(self) -> &'static str {
         match self {
             Self::Python => "",
@@ -100,6 +110,27 @@ impl CodeLanguage {
         }
     }
 }
+
+/// One earlier attempt of the same search, as shown to the model.
+///
+/// This is the experience memory of the reference harness in small: the model
+/// sees what was tried around the parent it is given, what each attempt scored
+/// and why a failed one failed, so it does not walk into the same wall twice.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MemoryEntry {
+    /// How the attempt relates to the step at hand, for example `ancestor`.
+    pub relation: &'static str,
+    pub operator: String,
+    pub status: String,
+    pub score: f64,
+    /// Score change against its own parent (0 for a draft).
+    pub delta: f64,
+    /// The attempt's own approach line, or its failure signature.
+    pub note: String,
+}
+
+/// Longest approach note or failure signature quoted in a prompt.
+const MAX_NOTE_CHARS: usize = 200;
 
 /// Fence info strings that mark a block as candidate source code.
 const CODE_TAGS: &[&str] = &["python", "py", "python3", "rust", "rs"];
@@ -124,12 +155,86 @@ impl PromptBuilder {
             }
         };
         format!(
-            "{}{} Answer with the complete {} program only, as a single fenced code block tagged {}. Put nothing outside the block.",
+            "{}{} Answer with the complete {} program only, as a single fenced code block tagged {}. Put nothing outside the block. Make the first line of the program a comment of the form `{} approach: ...` that says in one sentence what this version does and what it changes.",
             role.replace("%LANG%", lang.name()),
             lang.contract(),
             lang.name(),
-            lang.fence()
+            lang.fence(),
+            lang.comment()
         )
+    }
+
+    /// The `approach:` comment a candidate carries near its top, without the
+    /// comment marker. `None` when the model did not write one.
+    #[must_use]
+    pub fn approach_note(code: &str) -> Option<String> {
+        code.lines().take(8).find_map(|line| {
+            let text = line.trim().trim_start_matches(['#', '/']).trim_start();
+            let head = text.get(..9)?;
+            if !head.eq_ignore_ascii_case("approach:") {
+                return None;
+            }
+            let note = text.get(9..)?.trim();
+            (!note.is_empty()).then(|| note.chars().take(MAX_NOTE_CHARS).collect())
+        })
+    }
+
+    /// The line of an evaluator log that says why a candidate failed: the last
+    /// line naming an error, a timeout or an invalid result, else the last
+    /// line that is not the metric line.
+    #[must_use]
+    pub fn failure_signature(raw_output: &str) -> Option<String> {
+        let lines: Vec<&str> = raw_output
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty() && !l.starts_with("RSI_METRIC_JSON"))
+            .collect();
+        let telling = lines.iter().rev().find(|l| {
+            let lower = l.to_ascii_lowercase();
+            [
+                "error",
+                "exception",
+                "invalid",
+                "timed out",
+                "timeout",
+                "scored 0",
+                "limit",
+            ]
+            .iter()
+            .any(|needle| lower.contains(needle))
+        });
+        telling
+            .or_else(|| lines.last())
+            .map(|l| l.chars().take(MAX_NOTE_CHARS).collect())
+    }
+
+    /// The experience memory section appended to a user prompt, or `None`
+    /// when there is nothing to show.
+    #[must_use]
+    pub fn experience_memory(entries: &[MemoryEntry]) -> Option<String> {
+        if entries.is_empty() {
+            return None;
+        }
+        let mut out = String::from(
+            "### WHAT HAS BEEN TRIED IN THIS SEARCH\nEach line is an earlier attempt: its relation to this step, operator, status, score, score change against its own parent, and its approach or the reason it failed.\n",
+        );
+        for e in entries {
+            let note = if e.note.is_empty() {
+                "no note"
+            } else {
+                e.note.as_str()
+            };
+            // Writing to a String cannot fail.
+            let _ = writeln!(
+                out,
+                "- {}: {} {} score {:.2} (change {:+.2}): {}",
+                e.relation, e.operator, e.status, e.score, e.delta, note
+            );
+        }
+        out.push_str(
+            "Do not repeat an approach that failed or lowered the score. Build on what raised it, or try something these attempts did not.",
+        );
+        Some(out)
     }
 
     /// What a parent candidate achieved, as shown to the model: its status,

@@ -4,10 +4,15 @@
 # description: Write a Python module defining solve(train_X, train_y, test_X). train_X and test_X are lists of rows, each row a list of 8 floats in [-1, 1]; train_y is a list of labels, each 0 or 1. Return a list with one predicted label (0 or 1) per row of test_X. The label follows an unknown nonlinear rule over some of the features, with a little label noise; some features are irrelevant. There are 400 training rows and 400 test rows per dataset, and each call must return within 20 seconds or it scores zero. Use only the Python standard library (no numpy, no scikit-learn). Score is 100 * (accuracy - 0.5) / 0.5 on the test rows (below-chance counts as 0), averaged over 2 datasets; higher is better.
 import json
 import math
+import os
 import random
 import time
 
 import candidate
+
+# RSI_SEED_OFFSET shifts every instance seed. A search always runs with 0; the
+# held-out check re-scores finished candidates on instances no search step saw.
+SEED_OFFSET = int(os.environ.get("RSI_SEED_OFFSET", "0"))
 
 LIMIT = 20.0
 
@@ -27,7 +32,7 @@ def make(seed, n, noise):
 
 scores = []
 notes = []
-for seed in (41, 42):
+for seed in [s + SEED_OFFSET for s in (41, 42)]:
     trX, trY = make(seed, 400, 0.05)
     teX, teY = make(seed + 1000, 400, 0.0)
     t = time.perf_counter()

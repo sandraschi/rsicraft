@@ -783,3 +783,200 @@ fn help_api_tab_does_not_claim_a_finished_ladder() {
     assert!(!text.contains("Thompson"), "{text}");
     assert!(!text.contains("advancing active model"), "{text}");
 }
+
+#[allow(clippy::too_many_arguments)]
+fn search_card(
+    ctx: &Ctx,
+    id: &str,
+    parent: Option<&str>,
+    operator: &str,
+    status: &str,
+    score: f64,
+    code: &str,
+    log: &str,
+) {
+    ctx.reg
+        .record_experience_card(
+            &NewCardInput {
+                card_id: id,
+                task_id: "t",
+                parent_a_id: parent,
+                parent_b_id: None,
+                operator_used: operator,
+                code,
+                execution_status: status,
+                raw_output: log,
+                primary_score: score,
+                score_std: 0.0,
+                runs_count: 1,
+                model_generation: 0,
+                execution_time_ms: 1,
+            },
+            &ctx.hyperparams,
+        )
+        .unwrap();
+}
+
+fn search_ctx() -> Ctx {
+    let ctx = test_ctx();
+    ctx.reg
+        .upsert_task("t", "T", "Write solve().", "import candidate")
+        .unwrap();
+    ctx
+}
+
+#[test]
+fn experience_memory_tells_the_model_what_was_tried() {
+    // The reference harness shows each operator the attempts around its parent.
+    // rsicraft stored those cards and never showed them (audit of 2026-12-01).
+    assert_eq!(
+        PromptBuilder::approach_note("# approach: greedy by degree\ndef solve():\n    pass\n")
+            .as_deref(),
+        Some("greedy by degree")
+    );
+    assert_eq!(
+        PromptBuilder::approach_note("// Approach: sort first\npub fn solve() {}\n").as_deref(),
+        Some("sort first")
+    );
+    assert_eq!(
+        PromptBuilder::approach_note("def solve():\n    pass\n"),
+        None
+    );
+    assert_eq!(
+        PromptBuilder::failure_signature(
+            "Traceback (most recent call last):\n  File \"candidate.py\", line 3\nIndexError: list index out of range\nRSI_METRIC_JSON={\"status\": \"RUNTIME_ERROR\", \"score\": 0.0}\n"
+        )
+        .as_deref(),
+        Some("IndexError: list index out of range")
+    );
+    assert_eq!(PromptBuilder::experience_memory(&[]), None);
+
+    let ctx = search_ctx();
+    search_card(
+        &ctx,
+        "d1",
+        None,
+        "DRAFT",
+        "SUCCESS",
+        10.0,
+        "# approach: greedy by degree\ndef solve():\n    return 1\n",
+        "",
+    );
+    search_card(
+        &ctx,
+        "i1",
+        Some("d1"),
+        "IMPROVE",
+        "SUCCESS",
+        12.0,
+        "# approach: add 2-opt local search\ndef solve():\n    return 2\n",
+        "",
+    );
+    search_card(
+        &ctx,
+        "i2",
+        Some("d1"),
+        "IMPROVE",
+        "RUNTIME_ERROR",
+        0.0,
+        "def solve():\n    return 3\n",
+        "IndexError: list index out of range\n",
+    );
+
+    let d1 = ctx.reg.get_card("d1").unwrap().unwrap();
+    let improving_d1 =
+        experience_entries(&ctx, "t", SearchOperator::Improve, Some(&d1), None).unwrap();
+    let notes: Vec<&str> = improving_d1.iter().map(|e| e.note.as_str()).collect();
+    assert!(notes.contains(&"add 2-opt local search"));
+    assert!(notes.contains(&"IndexError: list index out of range"));
+    assert!(
+        !notes.contains(&"greedy by degree"),
+        "the parent is in the prompt already"
+    );
+
+    let i1 = ctx.reg.get_card("i1").unwrap().unwrap();
+    let improving_i1 =
+        experience_entries(&ctx, "t", SearchOperator::Improve, Some(&i1), None).unwrap();
+    assert_eq!(improving_i1.len(), 1);
+    assert_eq!(improving_i1[0].relation, "ancestor of this parent");
+    assert_eq!(improving_i1[0].note, "greedy by degree");
+
+    // A fresh draft is told which drafts exist, and every prompt asks for the
+    // approach line the memory is built from.
+    let plan = plan_step(&ctx, "t", SearchOperator::Draft, "demo", "demo", 5).unwrap();
+    assert!(plan.user_prompt.contains("WHAT HAS BEEN TRIED"));
+    assert!(plan.user_prompt.contains("greedy by degree"));
+    assert!(plan.system_prompt.contains("approach:"));
+}
+
+#[test]
+fn campaign_schedule_follows_the_state_of_the_search() {
+    assert_eq!(refinement_operator(0.05, 5), SearchOperator::Draft);
+    assert_eq!(refinement_operator(0.30, 5), SearchOperator::Crossover);
+    assert_eq!(refinement_operator(0.90, 5), SearchOperator::Improve);
+    assert_eq!(refinement_operator(0.30, 1), SearchOperator::Improve);
+    assert_eq!(refinement_operator(0.90, 0), SearchOperator::Draft);
+
+    let ctx = search_ctx();
+    assert_eq!(
+        campaign_operator(&ctx, "t", 0).unwrap(),
+        SearchOperator::Draft
+    );
+
+    // One working draft is not enough to start refining.
+    search_card(
+        &ctx,
+        "d1",
+        None,
+        "DRAFT",
+        "SUCCESS",
+        10.0,
+        "def solve():\n    return 1\n",
+        "",
+    );
+    assert_eq!(
+        campaign_operator(&ctx, "t", 1).unwrap(),
+        SearchOperator::Draft
+    );
+
+    // A card that just failed is repaired next, and DEBUG targets that card.
+    search_card(
+        &ctx,
+        "d2",
+        None,
+        "DRAFT",
+        "RUNTIME_ERROR",
+        0.0,
+        "def solve():\n    return 2\n",
+        "NameError: name 'x' is not defined\n",
+    );
+    assert_eq!(
+        campaign_operator(&ctx, "t", 2).unwrap(),
+        SearchOperator::Debug
+    );
+    let plan = plan_step(&ctx, "t", SearchOperator::Debug, "demo", "demo", 5).unwrap();
+    assert_eq!(plan.parent_a_id.as_deref(), Some("d2"));
+
+    // Three failed repairs in a row end the chain.
+    let mut parent = "d2".to_string();
+    for n in 1..=MAX_DEBUG_DEPTH {
+        let id = format!("g{n}");
+        search_card(
+            &ctx,
+            &id,
+            Some(&parent),
+            "DEBUG",
+            "RUNTIME_ERROR",
+            0.0,
+            &format!("def solve():\n    return {}\n", 10 + n),
+            "NameError: name 'x' is not defined\n",
+        );
+        parent = id;
+        let next = campaign_operator(&ctx, "t", 3).unwrap();
+        if n < MAX_DEBUG_DEPTH {
+            assert_eq!(next, SearchOperator::Debug, "repair {n} failed, try again");
+        } else {
+            assert_ne!(next, SearchOperator::Debug, "the chain must end");
+        }
+    }
+}

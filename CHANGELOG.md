@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Experience memory: every operator is shown what was tried around its parent (earlier children, ancestors, and for a fresh draft the existing drafts) with score, change and either the attempt's `approach:` comment or the line that says why it failed. Programs now start with that `approach:` comment.
+- Campaign schedule follows the search: three drafts first, a DEBUG chain of at most three steps aimed at the card that just failed, then a draw between a fresh DRAFT (15%), CROSSOVER and IMPROVE. `RSICRAFT_SCHEDULE=cycle` keeps the old fixed cycle as the control arm.
+- Held-out check: `scripts/bench-holdout.ps1` re-scores the first working card and the best card of every bench run on instances the search never saw (`RSI_SEED_OFFSET`, read by the pack-v2 evaluators), so a gain that only fits the search's own test instances shows up as such.
+
 - Thinking is off by default (`reasoning_effort: none`). Before, a local reasoning model spent the whole completion budget thinking and campaigns aborted with zero steps. `RSICRAFT_REASONING_EFFORT` takes `none`, `low`, `medium`, `high`, or `default` (send no hint). A server that rejects the field gets the request again without it.
 - Operator prompts aim at the task's own score, not at speed, and IMPROVE and CROSSOVER are shown each parent's status, score and evaluator output. On pack-v2 with `qwen3.8:27b` the share of children that beat their parent went from 7 of 34 to 16 of 31; median amplification stayed at about 1.03, so the gate is still not passed.
 - The local sandbox picks the newest uv Python by version number. It had been running candidates on `cpython-3.8.20` because the directory names were sorted as text.

@@ -4,10 +4,15 @@
 # description: Write a Python module defining solve(points) where points is a list of (x, y) float tuples. Return a tour as a list containing every index 0..len(points)-1 exactly once; the tour is closed (the last point connects back to the first). The goal is the shortest possible total Euclidean length. There are 150 points per instance and each call must return within 3 seconds or it scores zero. Use only the Python standard library. Score is 100 times the nearest-neighbour tour length divided by your tour length, averaged over 4 instances, so 100 means "as good as nearest neighbour" and higher is better.
 import json
 import math
+import os
 import random
 import time
 
 import candidate
+
+# RSI_SEED_OFFSET shifts every instance seed. A search always runs with 0; the
+# held-out check re-scores finished candidates on instances no search step saw.
+SEED_OFFSET = int(os.environ.get("RSI_SEED_OFFSET", "0"))
 
 LIMIT = 3.0
 
@@ -29,7 +34,7 @@ def nearest_neighbour(pts):
 
 ratios = []
 notes = []
-for seed in (101, 202, 303, 404):
+for seed in [s + SEED_OFFSET for s in (101, 202, 303, 404)]:
     rng = random.Random(seed)
     pts = [(rng.random(), rng.random()) for _ in range(150)]
     t = time.perf_counter()

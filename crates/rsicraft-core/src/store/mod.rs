@@ -607,6 +607,54 @@ impl Registry {
             .map_err(StoreError::from)
     }
 
+    /// The card recorded last for a task.
+    pub fn latest_card(&self, task_id: &str) -> StoreResult<Option<ExperienceCard>> {
+        self.conn
+            .query_row(
+                &format!(
+                    "SELECT {CARD_COLUMNS} FROM experience_cards WHERE task_id = ?1
+                     ORDER BY created_at DESC, rowid DESC LIMIT 1"
+                ),
+                params![task_id],
+                Self::decode_card_row,
+            )
+            .optional()
+            .map_err(StoreError::from)
+    }
+
+    /// Cards made from `parent_id` (as either parent), newest first.
+    pub fn list_children(&self, parent_id: &str, limit: usize) -> StoreResult<Vec<ExperienceCard>> {
+        let limit_i64 = i64::try_from(limit.clamp(1, 1000)).unwrap_or(10);
+        let mut stmt = self.conn.prepare(&format!(
+            "SELECT {CARD_COLUMNS} FROM experience_cards
+             WHERE parent_a_id = ?1 OR parent_b_id = ?1
+             ORDER BY created_at DESC, rowid DESC LIMIT ?2"
+        ))?;
+        let rows = stmt.query_map(params![parent_id, limit_i64], Self::decode_card_row)?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row?);
+        }
+        Ok(out)
+    }
+
+    /// Ancestors of a card along its first parent, nearest first.
+    pub fn list_ancestors(&self, card_id: &str, limit: usize) -> StoreResult<Vec<ExperienceCard>> {
+        let mut out = Vec::new();
+        let mut next = self.get_card(card_id)?.and_then(|c| c.parent_a_id);
+        while let Some(id) = next {
+            if out.len() >= limit {
+                break;
+            }
+            let Some(card) = self.get_card(&id)? else {
+                break;
+            };
+            next = card.parent_a_id.clone();
+            out.push(card);
+        }
+        Ok(out)
+    }
+
     pub fn get_card_by_code_hash(
         &self,
         task_id: &str,

@@ -3,10 +3,15 @@
 # split: heldout
 # description: Write a Python module defining solve(jobs) where jobs is a list of (processing_time, due_date, weight) integer tuples. All jobs run one after another on a single machine starting at time 0, with no idle time. Return the processing order as a list containing every job index exactly once. A job that finishes at time C costs weight * max(0, C - due_date); the goal is to minimise the total cost. There are 60 jobs per instance and each call must return within 3 seconds or it scores zero. Use only the Python standard library. Score is 100 times the cost of the earliest-due-date order divided by the cost of your order, averaged over 3 instances, so 100 means "as good as earliest due date" and higher is better.
 import json
+import os
 import random
 import time
 
 import candidate
+
+# RSI_SEED_OFFSET shifts every instance seed. A search always runs with 0; the
+# held-out check re-scores finished candidates on instances no search step saw.
+SEED_OFFSET = int(os.environ.get("RSI_SEED_OFFSET", "0"))
 
 LIMIT = 3.0
 
@@ -24,7 +29,7 @@ def cost(jobs, order):
 
 ratios = []
 notes = []
-for seed in (31, 32, 33):
+for seed in [s + SEED_OFFSET for s in (31, 32, 33)]:
     rng = random.Random(seed)
     jobs = [(rng.randint(1, 20), 0, rng.randint(1, 10)) for _ in range(60)]
     total = sum(p for p, _, _ in jobs)

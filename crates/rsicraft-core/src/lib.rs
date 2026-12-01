@@ -24,7 +24,7 @@ pub mod trainer;
 mod tests;
 
 use llm::{goliath_4090_profile, LlamaClient, DEFAULT_LLAMA_URL, DEFAULT_MODEL_ALIAS};
-use operators::{CodeLanguage, PromptBuilder, SearchOperator};
+use operators::{CodeLanguage, MemoryEntry, PromptBuilder, SearchOperator};
 use sandbox::{tail_str, SandboxExecutionResult, SandboxRunner, DEFAULT_DOCKER_IMAGE};
 use serde_json::{json, Value};
 pub use store::utility::UtilityHyperparams;
@@ -548,7 +548,7 @@ pub fn tools() -> Vec<Value> {
         ),
         tool_def(
             "rsi_campaign",
-            "Run a multi-step autonomous evolutionary campaign cycling across DRAFT, IMPROVE, DEBUG, and CROSSOVER.",
+            "Run a multi-step autonomous evolutionary campaign. The schedule follows the search: three drafts first, a DEBUG chain for a card that just failed, then DRAFT, CROSSOVER or IMPROVE by draw.",
             json!({
                 "task_id": { "type": "string" },
                 "steps": { "type": "integer", "description": "Number of evolutionary steps to execute (1..=64)." },
@@ -870,10 +870,20 @@ pub fn plan_step(
             (pa, None)
         }
         SearchOperator::Debug => {
-            let pa = ctx
+            // Repair what just broke: the card recorded last, when it failed.
+            // Otherwise pick a failed card by utility, as before.
+            let latest_failed = ctx
                 .reg
-                .sample_parent_by_utility(task_id, true, None)
-                .map_err(|e| e.to_string())?;
+                .latest_card(task_id)
+                .map_err(|e| e.to_string())?
+                .filter(|c| c.execution_status != "SUCCESS");
+            let pa = match latest_failed {
+                Some(card) => Some(card),
+                None => ctx
+                    .reg
+                    .sample_parent_by_utility(task_id, true, None)
+                    .map_err(|e| e.to_string())?,
+            };
             (pa, None)
         }
         SearchOperator::Crossover => {
@@ -921,6 +931,11 @@ pub fn plan_step(
         feedback_a.as_deref(),
         feedback_b.as_deref(),
     );
+    let memory = experience_entries(ctx, task_id, operator, parent_a.as_ref(), parent_b.as_ref())?;
+    let user_prompt = match PromptBuilder::experience_memory(&memory) {
+        Some(section) => format!("{user_prompt}\n\n{section}"),
+        None => user_prompt,
+    };
     let bounds = ctx
         .reg
         .get_task_score_bounds(task_id)
@@ -943,6 +958,86 @@ pub fn plan_step(
         parent_b_id: parent_b.map(|p| p.card_id),
         demo_step_index: bounds.total_cards.saturating_add(1),
     })
+}
+
+/// Most entries one prompt carries as experience memory.
+const MAX_MEMORY_ENTRIES: usize = 8;
+
+fn memory_entry(relation: &'static str, card: &store::ExperienceCard) -> MemoryEntry {
+    let note = if card.execution_status == "SUCCESS" {
+        PromptBuilder::approach_note(&card.code)
+    } else {
+        PromptBuilder::failure_signature(&card.raw_output)
+    };
+    MemoryEntry {
+        relation,
+        operator: card.operator_used.clone(),
+        status: card.execution_status.clone(),
+        score: card.primary_score,
+        delta: card.delta_score,
+        note: note.unwrap_or_default(),
+    }
+}
+
+/// The earlier attempts a step is shown: for a parent its ancestors and the
+/// children already made from it, for a fresh draft the drafts that exist.
+/// The parents themselves are not repeated; the prompt carries them in full.
+pub fn experience_entries(
+    ctx: &Ctx,
+    task_id: &str,
+    operator: SearchOperator,
+    parent_a: Option<&store::ExperienceCard>,
+    parent_b: Option<&store::ExperienceCard>,
+) -> Result<Vec<MemoryEntry>, String> {
+    let mut seen: Vec<String> = [parent_a, parent_b]
+        .into_iter()
+        .flatten()
+        .map(|c| c.card_id.clone())
+        .collect();
+    let mut out: Vec<MemoryEntry> = Vec::new();
+    let mut add = |relation: &'static str, cards: Vec<store::ExperienceCard>| {
+        for card in cards {
+            if out.len() < MAX_MEMORY_ENTRIES && !seen.contains(&card.card_id) {
+                seen.push(card.card_id.clone());
+                out.push(memory_entry(relation, &card));
+            }
+        }
+    };
+    let reg = &ctx.reg;
+    match operator {
+        SearchOperator::Draft => {
+            let drafts = reg
+                .list_cards(task_id, Some("DRAFT"), None, 5)
+                .map_err(|e| e.to_string())?;
+            add("earlier draft", drafts);
+        }
+        SearchOperator::Improve | SearchOperator::Debug => {
+            if let Some(parent) = parent_a {
+                let children = reg
+                    .list_children(&parent.card_id, 4)
+                    .map_err(|e| e.to_string())?;
+                add("earlier child of this parent", children);
+                let ancestors = reg
+                    .list_ancestors(&parent.card_id, 3)
+                    .map_err(|e| e.to_string())?;
+                add("ancestor of this parent", ancestors);
+            }
+        }
+        SearchOperator::Crossover => {
+            for (relation, parent) in [
+                ("earlier child of parent A", parent_a),
+                ("earlier child of parent B", parent_b),
+            ] {
+                if let Some(parent) = parent {
+                    let children = reg
+                        .list_children(&parent.card_id, 3)
+                        .map_err(|e| e.to_string())?;
+                    add(relation, children);
+                }
+            }
+        }
+    }
+    Ok(out)
 }
 
 /// Phase 2: synthesize the candidate (LLM or demo oracle) and evaluate it in
@@ -1055,15 +1150,103 @@ fn execute_step(
     commit_step(ctx, &plan, &outcome)
 }
 
-/// Operator a campaign runs at `step_index` (0-based). The fixed DRAFT, IMPROVE,
-/// DEBUG, CROSSOVER cycle adapts to what the task can support: an empty task
-/// starts with DRAFT, and DEBUG or CROSSOVER slots fall back to IMPROVE when
-/// there is no failed card to repair or fewer than two cards to recombine.
+/// Drafts a campaign writes before it starts refining, so that the search has
+/// more than one line of descent to choose from and to recombine.
+pub const INITIAL_DRAFTS: usize = 3;
+/// Longest chain of DEBUG steps spent on one failure before the search moves on.
+pub const MAX_DEBUG_DEPTH: usize = 3;
+/// Share of refinement steps that start a fresh draft instead.
+pub const FRESH_DRAFT_PROB: f64 = 0.15;
+/// Share of the remaining refinement steps that recombine two working cards.
+pub const CROSSOVER_PROB: f64 = 0.5;
+
+/// Refinement operator for a draw `unit` in `[0, 1)` and the number of working
+/// cards: a fresh draft with [`FRESH_DRAFT_PROB`], else CROSSOVER with
+/// [`CROSSOVER_PROB`] when two working cards exist, else IMPROVE.
+#[must_use]
+pub fn refinement_operator(unit: f64, success_cards: u32) -> SearchOperator {
+    if success_cards == 0 || unit < FRESH_DRAFT_PROB {
+        SearchOperator::Draft
+    } else if success_cards >= 2
+        && unit < FRESH_DRAFT_PROB + (1.0 - FRESH_DRAFT_PROB) * CROSSOVER_PROB
+    {
+        SearchOperator::Crossover
+    } else {
+        SearchOperator::Improve
+    }
+}
+
+/// Number of DEBUG steps already spent in a row on the failure `card` ends.
+fn debug_depth(ctx: &Ctx, card: &store::ExperienceCard) -> Result<usize, String> {
+    if card.operator_used != "DEBUG" {
+        return Ok(0);
+    }
+    let ancestors = ctx
+        .reg
+        .list_ancestors(&card.card_id, MAX_DEBUG_DEPTH)
+        .map_err(|e| e.to_string())?;
+    Ok(1 + ancestors
+        .iter()
+        .take_while(|c| c.operator_used == "DEBUG")
+        .count())
+}
+
+/// Operator a campaign runs at `step_index` (0-based).
+///
+/// The schedule follows the state of the search, as the reference harness
+/// does: [`INITIAL_DRAFTS`] drafts first; a card that just failed is repaired
+/// by a DEBUG chain of at most [`MAX_DEBUG_DEPTH`] steps; every other step is
+/// drawn by [`refinement_operator`]. The draw is a hash of the task, its card
+/// count and the step, so a given state always yields the same operator.
+///
+/// `RSICRAFT_SCHEDULE=cycle` selects the old fixed DRAFT, IMPROVE, DEBUG,
+/// CROSSOVER cycle, kept as the control arm for comparisons.
 pub fn campaign_operator(
     ctx: &Ctx,
     task_id: &str,
     step_index: u32,
 ) -> Result<SearchOperator, String> {
+    let cycle =
+        std::env::var("RSICRAFT_SCHEDULE").is_ok_and(|v| v.trim().eq_ignore_ascii_case("cycle"));
+    if cycle {
+        return cycle_operator(ctx, task_id, step_index);
+    }
+    let bounds = ctx
+        .reg
+        .get_task_score_bounds(task_id)
+        .map_err(|e| e.to_string())?;
+    if bounds.total_cards == 0 {
+        return Ok(SearchOperator::Draft);
+    }
+    let latest = ctx.reg.latest_card(task_id).map_err(|e| e.to_string())?;
+    if let Some(card) = latest.filter(|c| c.execution_status != "SUCCESS") {
+        if debug_depth(ctx, &card)? < MAX_DEBUG_DEPTH {
+            return Ok(SearchOperator::Debug);
+        }
+    }
+    let drafts = ctx
+        .reg
+        .list_cards(task_id, Some("DRAFT"), None, INITIAL_DRAFTS)
+        .map_err(|e| e.to_string())?
+        .len();
+    if drafts < INITIAL_DRAFTS {
+        return Ok(SearchOperator::Draft);
+    }
+    let digest = blake3::hash(format!("{task_id}:{}:{step_index}", bounds.total_cards).as_bytes());
+    let bytes = digest.as_bytes();
+    let draw = u64::from_le_bytes([
+        bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
+    ]);
+    #[allow(clippy::cast_precision_loss)]
+    let unit = (draw as f64) / (u64::MAX as f64);
+    Ok(refinement_operator(unit, bounds.success_cards))
+}
+
+/// The fixed DRAFT, IMPROVE, DEBUG, CROSSOVER cycle. It adapts to what the
+/// task can support: an empty task starts with DRAFT, and DEBUG or CROSSOVER
+/// slots fall back to IMPROVE when there is no failed card to repair or fewer
+/// than two cards to recombine.
+pub fn cycle_operator(ctx: &Ctx, task_id: &str, step_index: u32) -> Result<SearchOperator, String> {
     const SCHEDULE: [SearchOperator; 4] = [
         SearchOperator::Draft,
         SearchOperator::Improve,

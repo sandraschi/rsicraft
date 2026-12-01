@@ -4,10 +4,15 @@
 # description: Write a Python module defining solve(train_X, train_y, test_X). train_X and test_X are lists of rows, each row a list of 10 floats in [0, 1]; train_y is a list of floats. Return a list with one predicted float per row of test_X. The target is an unknown noisy nonlinear function of some of the features; some features are irrelevant. There are 400 training rows and 400 test rows per dataset, and each call must return within 20 seconds or it scores zero. Use only the Python standard library (no numpy, no scikit-learn). Score is 100 times the R-squared on the test rows (negative values count as 0), averaged over 2 datasets; higher is better.
 import json
 import math
+import os
 import random
 import time
 
 import candidate
+
+# RSI_SEED_OFFSET shifts every instance seed. A search always runs with 0; the
+# held-out check re-scores finished candidates on instances no search step saw.
+SEED_OFFSET = int(os.environ.get("RSI_SEED_OFFSET", "0"))
 
 LIMIT = 20.0
 
@@ -32,7 +37,7 @@ def r2(y, p):
 
 scores = []
 notes = []
-for seed in (11, 22):
+for seed in [s + SEED_OFFSET for s in (11, 22)]:
     trX, trY = make(seed, 400)
     teX, teY = make(seed + 1000, 400)
     t = time.perf_counter()

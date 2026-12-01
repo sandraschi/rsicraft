@@ -79,7 +79,8 @@ To prevent the evolutionary search loop from selecting measurement noise or tran
 
 ### 2.4 Operator statistics (`bandit.rs`)
 - **Advisory only.** Ranks the four operators by Beta posterior mean plus hand-set biases. It does not draw a Thompson sample.
-- **Unused by campaigns.** `campaign_operator` walks a fixed DRAFT, IMPROVE, DEBUG, CROSSOVER cycle, with IMPROVE as the fallback when DEBUG or CROSSOVER has nothing to work on.
+- **Unused by campaigns.** Since 2026-12-01 `campaign_operator` follows the state of the search: `INITIAL_DRAFTS` (3) drafts first, a DEBUG chain of at most `MAX_DEBUG_DEPTH` (3) steps on a card that just failed, and otherwise a draw between a fresh DRAFT (15%), CROSSOVER (half of the rest, when two working cards exist) and IMPROVE. The draw is a hash of task, card count and step. `RSICRAFT_SCHEDULE=cycle` selects the earlier fixed DRAFT, IMPROVE, DEBUG, CROSSOVER cycle (`cycle_operator`), with IMPROVE as the fallback when DEBUG or CROSSOVER has nothing to work on.
+- **Experience memory.** `plan_step` appends to every prompt what was tried around the parent (`experience_entries`): earlier children, ancestors, and for a fresh draft the existing drafts, each with operator, status, score, change and either its `approach:` comment or its failure line. At most 8 entries.
 - The phase labels in the status payload (`Bootstrapping`, `ErrorRecovery`, `AdaptiveBayesian`) describe that ranking. They do not change the campaign schedule.
 
 ### 2.5 Training harness and promotion gate (`trainer.rs` and `lib.rs`)
