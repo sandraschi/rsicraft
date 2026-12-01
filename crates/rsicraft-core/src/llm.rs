@@ -278,6 +278,58 @@ pub fn configured_max_tokens() -> u32 {
         .unwrap_or(DEFAULT_MAX_TOKENS)
 }
 
+/// Reasoning effort used when `RSICRAFT_REASONING_EFFORT` is not set.
+///
+/// A search step asks for one program. On a 16k context a local reasoning
+/// model spends the whole completion budget on its thought preamble and the
+/// step yields no card, so thinking is off unless it is asked for. The
+/// reference harness (OpenMLE-Evo) keeps thinking on, with a 32,768-token
+/// budget on a server with a far larger context than one 4090 allows.
+pub const DEFAULT_REASONING_EFFORT: &str = "none";
+
+/// Reasoning effort from a raw `RSICRAFT_REASONING_EFFORT` value. `None`
+/// means the field is left out of the request (value `default`), which leaves
+/// the decision to the server. Unset, blank and unknown values give
+/// [`DEFAULT_REASONING_EFFORT`].
+fn reasoning_effort_from(raw: Option<&str>) -> Option<String> {
+    let value = raw.map(|s| s.trim().to_ascii_lowercase());
+    match value.as_deref() {
+        Some(v @ ("none" | "low" | "medium" | "high")) => Some(v.to_string()),
+        Some("default") => None,
+        _ => Some(DEFAULT_REASONING_EFFORT.to_string()),
+    }
+}
+
+/// Reasoning effort sent with every completion, or `None` to send no hint.
+#[must_use]
+pub fn configured_reasoning_effort() -> Option<String> {
+    reasoning_effort_from(std::env::var("RSICRAFT_REASONING_EFFORT").ok().as_deref())
+}
+
+/// Request body for one chat completion.
+fn build_payload(
+    model: &str,
+    system_prompt: &str,
+    user_prompt: &str,
+    temperature: f64,
+    max_tokens: u32,
+    reasoning_effort: Option<&str>,
+) -> Value {
+    let mut payload = json!({
+        "model": model,
+        "temperature": temperature,
+        "max_tokens": max_tokens,
+        "messages": [
+            { "role": "system", "content": system_prompt },
+            { "role": "user", "content": user_prompt }
+        ]
+    });
+    if let Some(effort) = reasoning_effort {
+        payload["reasoning_effort"] = json!(effort);
+    }
+    payload
+}
+
 fn api_key() -> Option<String> {
     std::env::var("RSICRAFT_LLM_API_KEY")
         .ok()
@@ -317,7 +369,7 @@ fn remedy_for(
             "nothing answers at {base}. Start the server, or point rsicraft at the right one with --llama-url or RSICRAFT_LLM_URL. Usual addresses: Ollama http://127.0.0.1:11434, LM Studio http://127.0.0.1:1234 (start the server in its Developer tab), llama-server http://127.0.0.1:8080. `rsicraft probe` scans them"
         ),
         LlmFailure::Timeout => format!(
-            "the model did not finish within {timeout_secs}s. Raise RSICRAFT_LLM_TIMEOUT_SECS, lower RSICRAFT_MAX_TOKENS (now {max_tokens}), set RSICRAFT_REASONING_EFFORT=low, or use a smaller model"
+            "the model did not finish within {timeout_secs}s. Raise RSICRAFT_LLM_TIMEOUT_SECS, lower RSICRAFT_MAX_TOKENS (now {max_tokens}), keep RSICRAFT_REASONING_EFFORT at none (the default), or use a smaller model"
         ),
         LlmFailure::ModelNotFound => format!(
             "the server does not serve model '{model}'. Ollama: `ollama list`, then `ollama pull <name>`. LM Studio: download and load the model, or turn on just-in-time loading. Then pass the exact name with --model or RSICRAFT_MODEL. `rsicraft probe` lists what the server offers"
@@ -345,7 +397,7 @@ fn remedy_for(
             "the answer from {base} is not an OpenAI chat completion. Check that --llama-url points to the server root of an OpenAI-compatible server"
         ),
         LlmFailure::BudgetExhausted => format!(
-            "the model used all {max_tokens} completion tokens without answering. Raise RSICRAFT_MAX_TOKENS (and the model context with it), set RSICRAFT_REASONING_EFFORT=low, or use a model that thinks less"
+            "the model used all {max_tokens} completion tokens without answering. Keep RSICRAFT_REASONING_EFFORT at none (the default; low, medium and high let the model think), raise RSICRAFT_MAX_TOKENS together with the model context, or use a model that stops when its program is written"
         ),
         LlmFailure::EmptyAnswer => {
             "the model returned an empty answer. Run the step again; if it keeps happening, try another model".to_string()
@@ -566,22 +618,14 @@ impl LlamaClient {
     ) -> Result<String, LlmError> {
         let base = normalize_base_url(&self.base_url)?;
         let endpoint = format!("{base}/v1/chat/completions");
-        let mut payload = json!({
-            "model": self.model_alias,
-            "temperature": temperature,
-            "max_tokens": configured_max_tokens(),
-            "messages": [
-                { "role": "system", "content": system_prompt },
-                { "role": "user", "content": user_prompt }
-            ]
-        });
-        // Optional hint for reasoning models (Ollama and other OpenAI-compatible
-        // servers accept it; llama-server ignores unknown fields).
-        if let Ok(effort) = std::env::var("RSICRAFT_REASONING_EFFORT") {
-            if matches!(effort.trim(), "low" | "medium" | "high" | "none") {
-                payload["reasoning_effort"] = json!(effort.trim());
-            }
-        }
+        let mut payload = build_payload(
+            &self.model_alias,
+            system_prompt,
+            user_prompt,
+            temperature,
+            configured_max_tokens(),
+            configured_reasoning_effort().as_deref(),
+        );
 
         let mut attempts = 0u32;
         loop {
@@ -593,6 +637,15 @@ impl LlamaClient {
             match result {
                 Ok(text) => return Ok(text),
                 Err(mut e) => {
+                    // A server that rejects the reasoning hint gets the same
+                    // request once more without it.
+                    if e.kind == LlmFailure::BadRequest {
+                        if let Some(obj) = payload.as_object_mut() {
+                            if obj.remove("reasoning_effort").is_some() {
+                                continue;
+                            }
+                        }
+                    }
                     let retry_allowed = (attempts as usize) <= RETRY_DELAYS.len()
                         && match e.kind {
                             LlmFailure::Unreachable => attempts == 1,
@@ -1080,6 +1133,35 @@ mod tests {
         ));
         assert!(model_matches("Gemma4:12B", "gemma4:12b"));
         assert!(!model_matches("", "gemma4:12b"));
+    }
+
+    #[test]
+    fn thinking_is_off_unless_asked_for() {
+        // Regression: with no hint, a local reasoning model spent the whole
+        // completion budget thinking and the step produced no card
+        // (bench amp-v2-qwen9b-rerun, 2026-11-21: 0 steps, budget_exhausted).
+        assert_eq!(reasoning_effort_from(None).as_deref(), Some("none"));
+        assert_eq!(reasoning_effort_from(Some("  ")).as_deref(), Some("none"));
+        assert_eq!(
+            reasoning_effort_from(Some("bogus")).as_deref(),
+            Some("none")
+        );
+        assert_eq!(reasoning_effort_from(Some("Low")).as_deref(), Some("low"));
+        assert_eq!(reasoning_effort_from(Some("high")).as_deref(), Some("high"));
+        // "default" leaves the decision to the server: no field is sent.
+        assert_eq!(reasoning_effort_from(Some("default")), None);
+
+        let sent = build_payload(
+            "m",
+            "s",
+            "u",
+            0.7,
+            100,
+            reasoning_effort_from(None).as_deref(),
+        );
+        assert_eq!(sent["reasoning_effort"], "none");
+        let unset = build_payload("m", "s", "u", 0.7, 100, None);
+        assert!(unset.get("reasoning_effort").is_none());
     }
 
     #[test]

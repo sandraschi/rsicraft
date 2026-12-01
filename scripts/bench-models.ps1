@@ -66,7 +66,7 @@ function Read-Task([string]$Path) {
 }
 
 $tasks = Get-ChildItem -LiteralPath $Pack -Filter '*.py' | Sort-Object Name | ForEach-Object { Read-Task $_.FullName }
-if ($OnlyTasks.Count -gt 0) { $tasks = $tasks | Where-Object { $OnlyTasks -contains $_['id'] } }
+if ($OnlyTasks.Count -gt 0) { $tasks = @($tasks | Where-Object { $OnlyTasks -contains $_['id'] }) }
 $done = @{}
 Import-Csv -LiteralPath $Csv | ForEach-Object { $done["$($_.model)|$($_.task)|$($_.trial)"] = $true }
 

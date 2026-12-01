@@ -17,7 +17,7 @@
 | - | `RSICRAFT_RUSTC` | `rustc` (or `%USERPROFILE%\.cargo\bin\rustc.exe`) | Custom path to `rustc` compiler for local native Rust sandbox evaluation. |
 | - | `RSICRAFT_MAX_TOKENS` | `12288` | Completion token budget per LLM synthesis call (64 to 65,536). A generous budget prevents reasoning models from exhausting their tokens in thought preambles before emitting code blocks. |
 | - | `RSICRAFT_LLM_TIMEOUT_SECS`| `600` | Wall-clock timeout in seconds for a single LLM completion (5 to 7,200). Generous 10-minute default ensures 35B-class reasoning models have adequate time for extended thinking. |
-| - | `RSICRAFT_REASONING_EFFORT`| None (unset) | Optional reasoning effort hint (`"low"`, `"medium"`, `"high"`, `"none"`) passed directly to Ollama and OpenAI-compatible inference servers that support reasoning effort levels. |
+| - | `RSICRAFT_REASONING_EFFORT`| `none` | Reasoning effort sent with every completion (`"none"`, `"low"`, `"medium"`, `"high"`). `none` switches thinking off: on a 16k context a local reasoning model otherwise spends the whole completion budget thinking and the step yields no card. `default` sends no hint and leaves the decision to the server. A server that rejects the field gets the request again without it. |
 | `--json` | - | `false` | Emit machine-readable pretty-printed JSON on `stdout`. |
 
 ---

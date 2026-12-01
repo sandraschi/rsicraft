@@ -1887,7 +1887,7 @@ impl RsiCraftApp {
                                 ui.heading("Common Pitfalls & Safety");
                                 ui.label("- LOCAL SANDBOX RISK: --sandbox-mode local runs model-written code directly as your OS user. Use --sandbox-mode docker for untrusted tasks.");
                                 ui.label("- RUNG 1 VS RUNG 2: Search campaigns grow the SQLite card archive, not model weights. Weights only change via rsi_train_step + rsi_promote_gate.");
-                                ui.label("- BUDGET EXHAUSTED: Reasoning models can burn max_tokens in thought preambles. Raise RSICRAFT_MAX_TOKENS or set RSICRAFT_REASONING_EFFORT=low.");
+                                ui.label("- BUDGET EXHAUSTED: Reasoning models can burn max_tokens in thought preambles. Thinking is off by default (RSICRAFT_REASONING_EFFORT=none); if you turn it on, raise RSICRAFT_MAX_TOKENS and the model context.");
                                 ui.label("- CASCADE DELETE: rsi_task_delete removes all cards and frontier records; export first with rsi_export.");
                                 ui.label("- URL PATH: Pass the server root (http://127.0.0.1:11434), not /v1/chat/completions.");
                             }

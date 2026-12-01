@@ -536,8 +536,10 @@ pub fn all_help_tabs() -> Vec<HelpTab> {
                     Reasoning models think before they answer; when they run out of budget
                     the step fails as budget_exhausted.
                     - RSICRAFT_LLM_TIMEOUT_SECS (default 600): wall-clock limit per request.
-                    - RSICRAFT_REASONING_EFFORT (low, medium, high): passed to servers that
-                    support it, to shorten thinking.
+                    - RSICRAFT_REASONING_EFFORT (default none): none switches thinking off, which
+                    is what a search step needs on a 16k context. low, medium and high let the
+                    model think and need a larger RSICRAFT_MAX_TOKENS and context. default sends
+                    no hint and leaves it to the server.
 
                     Rule of thumb: the model's context must be at least the budget plus about
                     4,000 tokens for the prompt."##,
@@ -861,7 +863,8 @@ pub fn all_help_tabs() -> Vec<HelpTab> {
                     text without a complete program. Common with reasoning models and with
                     small models on hard tasks.
                     - Raise RSICRAFT_MAX_TOKENS, and the model's context with it.
-                    - Set RSICRAFT_REASONING_EFFORT=low if the server supports it.
+                    - Keep RSICRAFT_REASONING_EFFORT at none (the default). With low, medium or
+                    high the model thinks first and can use the whole budget doing so.
                     - Use a stronger or less talkative model.
 
                     rsicraft never evaluates fragments as if they were programs: a step

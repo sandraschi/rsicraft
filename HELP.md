@@ -147,7 +147,7 @@ Starts a pure-Rust MCP `2026-07-28` `stdio` server (JSON-RPC on `stdout`, diagno
 ## 5. Common Pitfalls & Safety
 
 - **Local Sandbox Runs Code As You:** `--sandbox-mode local` executes model-generated Python or Rust directly under your OS user account with full filesystem and network access. **Never** use `local` on untrusted tasks or unreviewed models; build the Docker evaluator image (`sandboxes/`) and pass `--sandbox-mode docker`.
-- **Reasoning Token Budget Exhaustion (`budget_exhausted`):** Reasoning models (e.g., Qwen3/DeepSeek-R1 derivatives) can spend the entire `max_tokens` budget thinking without emitting code. Increase `RSICRAFT_MAX_TOKENS` or set `RSICRAFT_REASONING_EFFORT=low`.
+- **Reasoning Token Budget Exhaustion (`budget_exhausted`):** Reasoning models (e.g., Qwen3/DeepSeek-R1 derivatives) can spend the entire `max_tokens` budget thinking without emitting code. Since 2026-12-01 rsicraft sends `reasoning_effort: none` by default, which switches thinking off. If you set `RSICRAFT_REASONING_EFFORT` to `low`, `medium` or `high`, raise `RSICRAFT_MAX_TOKENS` and the model context with it.
 - **Expecting Weight Updates from Search:** `rsi_campaign` only grows the SQLite experience-card archive. Model weights never change unless you explicitly run `rsi_train_step` and promote via `rsi_promote_gate`.
 - **Cascade Deletion Hazard:** `rsi_task_delete` permanently deletes the task, all its experience cards, and its frontier records. Always run `rsi_export` first if you want to preserve a lineage.
 - **Port & URL Mistakes:** Pass the server root (`http://127.0.0.1:11434`), **not** the full `/v1/chat/completions` path, to `--llama-url` or `RSICRAFT_LLM_URL`.
