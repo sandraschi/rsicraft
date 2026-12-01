@@ -155,3 +155,36 @@ A local program-search tool that reliably returns a better program than the mode
 2. **Bring your own function.** The useful product path: point rsicraft at an existing function and a scoring script, get back a better one with a held-out check built into the tool (today the check is a bench script).
 3. **Fix the repeating DEBUG step.** After a failed repair the next repair often proposes the same fix again.
 4. Only then the training question of section 5, and only on tasks from item 1.
+
+## 7. pack-v3: tasks with headroom (2026-12-01, evening)
+
+Section 6 ended on a pack that saturates. `tasks/pack-v3` is the answer to that: three tasks scored against a bound, so the score has an absolute meaning and a known distance to what is reachable.
+
+| Task | Score | A plain first answer | Reachable |
+| :--- | :--- | ---: | ---: |
+| `jobshop` | 100 * lower bound / makespan, 20 jobs on 10 machines, 2 s | about 70 (dispatching rule) | the bound is usually not reachable; high 80s were seen |
+| `tsp-large` | 100 * expected optimal length / length, 400 points, 2 s | about 76 (nearest neighbour) | a little under 100 |
+| `circles` | 100 * sum of radii / packing bound, 26 and 31 circles, 3 s | about 83 (grid) | about 96 (best known arrangements) |
+
+Run: v0.4.0 search, `qwen3.8:27b`, 3 trials, 24 steps, 30 s per candidate. The machine restarted after four runs; the rest were run after the restart, each run from its own empty database. `scripts/bench-curve.ps1` prints the table: best score after a third, two thirds and all of the cards, then the built-in held-out check.
+
+| Run | First | After 8 | After 16 | Final | First, held out | Final, held out | Verdict |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | :--- |
+| circles 1 | 87.68 | 88.06 | 88.06 | 88.06 | 89.33 | 89.38 | improved |
+| circles 2 | 82.72 | 89.33 | 89.88 | 90.77 | 86.98 | 92.09 | improved |
+| circles 3 | 15.73 | 82.72 | 82.72 | 82.72 | 14.96 | 86.98 | improved |
+| jobshop 1 | 83.30 | 83.30 | 83.30 | 83.30 | 77.26 | 77.26 | no better card |
+| jobshop 2 | 63.31 | 85.61 | 89.42 | 89.42 | 65.45 | 83.97 | improved |
+| jobshop 3 | 71.55 | 83.03 | 83.03 | 83.03 | 68.10 | 73.84 | improved |
+| tsp-large 1 | 88.23 | 90.32 | 90.32 | 90.32 | 90.01 | 92.61 | improved |
+| tsp-large 2 | 88.53 | 88.53 | 88.53 | 88.53 | 89.51 | 89.51 | no better card |
+| tsp-large 3 | 88.23 | 88.86 | 90.31 | 90.31 | 90.01 | 92.32 | improved |
+
+What it shows:
+
+- **There is headroom, and the search does not use it.** Final scores sit well under what is reachable (circles 83 to 91 against about 96, tsp 88 to 90 against the high 90s). The stall is the search, not the task.
+- **Six of nine runs reached their final score within the first eight cards** and gained nothing in the sixteen steps after. Only three runs were still improving later. More steps of the same search buy little.
+- **Trials differ widely** (circles 82.72 to 90.77, jobshop 83.03 to 89.42). Unlike pack-v2, this pack can tell a better search from a worse one, given enough trials.
+- **The held-out instances are not equally hard.** The same jobshop card scores 83.30 in search and 77.26 held out. Compare first and final within the held-out column, never across columns.
+
+This is the pack on which a change to the search can be measured. The first such measurement, the v0.4.0 search against the fixed cycle without memory, is recorded below when its control run is complete.
