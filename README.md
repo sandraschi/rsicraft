@@ -4,6 +4,8 @@
 
 **Where it stands (2026-12-01): rung 1 works, rung 2 has not been run yet.** Details below, without spin. An audit against the released OpenRSI code is in [docs/OPENRSI_PARITY_AUDIT.md](docs/OPENRSI_PARITY_AUDIT.md): rsicraft implements the outline of the paper's search and none of its training, and nothing it does today is recursive self-improvement.
 
+> **Owner's Manual (Read on iPhone / Tablet / Desktop)**: Download the [**EPUB 3 e-book**](https://github.com/sandraschi/rsicraft/releases/download/v0.4.0/rsicraft-manual-v0.4.0.epub) (Apple Books, Kindle, Kobo, Calibre) or the [**Print-Ready A5 PDF**](https://github.com/sandraschi/rsicraft/releases/download/v0.4.0/rsicraft-manual-v0.4.0.pdf) ([source files](docs/booklet/)).
+
 ![Lineage view: every candidate of a 12-step search with its parents. The best program (CROSSOVER, score 27.38) came from combining two earlier working candidates.](docs/screenshots/lineage.png)
 
 ## The ladder
