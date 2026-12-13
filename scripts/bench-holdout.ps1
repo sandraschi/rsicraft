@@ -11,7 +11,7 @@
 # The task pack must read RSI_SEED_OFFSET (tasks/pack-v2 does).
 #
 # Example:
-#   powershell -File scripts\bench-holdout.ps1 -Dir D:\Dev\repos\temp\rsi_gate_new
+#   powershell -File scripts\bench-holdout.ps1 -Dir C:\temp\rsi_gate_new
 param(
     [Parameter(Mandatory = $true)][string]$Dir,
     [string]$Pack = '',

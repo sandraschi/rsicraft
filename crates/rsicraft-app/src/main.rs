@@ -350,12 +350,7 @@ pub struct ActiveJob {
 }
 
 fn default_repo_root() -> PathBuf {
-    let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
-    if cwd.join("docs").join("brochure").exists() {
-        cwd
-    } else {
-        PathBuf::from("D:\\Dev\\repos\\rsicraft")
-    }
+    std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
 }
 
 impl RsiCraftApp {

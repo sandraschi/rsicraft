@@ -8,7 +8,7 @@
 # apart.
 #
 # Example:
-#   powershell -File scripts\bench-curve.ps1 -Dir D:\Dev\repos\temp\rsi_v3_headroom -Exe target\release\rsicraft.exe
+#   powershell -File scripts\bench-curve.ps1 -Dir C:\temp\rsi_v3_headroom -Exe target\release\rsicraft.exe
 param(
     [Parameter(Mandatory = $true)][string]$Dir,
     [string]$Exe = '',
