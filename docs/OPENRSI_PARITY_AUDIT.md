@@ -225,3 +225,35 @@ Sections 6 and 7 gave no evidence that experience memory or the state-driven sch
 The default search is now the control arm of sections 6 and 7 again, prompt for prompt. v0.4.0, the published pre-release, still has both parts on.
 
 The two parts were only ever measured together. They are being measured apart on pack-v3 (24 steps, 3 trials each, `qwen3.8:27b`): memory alone, schedule alone, and the plain search once more as a replication of the control. The result is appended here when the runs are complete. A part goes back to being the default only if it beats the plain search by more than the spread between trials.
+
+### Result: each part on its own (2026-12-15)
+
+pack-v3, `qwen3.8:27b`, 24 steps, 3 trials per arm, one binary (commit 08872f5) with the switches set per arm. Held-out score of the final best card. "Plain" pools this day's replication with the control of section 7 (6 trials); "both" is the v0.4.0 run of section 7. Raw data: `rsi_v3_memory`, `rsi_v3_adaptive`, `rsi_v3_plain` beside the earlier directories, each with `curve.csv`.
+
+| Task | Plain (6 trials) | Memory alone | Schedule alone | Both |
+| :--- | :--- | :--- | :--- | :--- |
+| circles | 46.06, 91.13, 88.91, 87.96, 92.56, 91.98 | 88.01, 90.67, 90.25 | 88.18, 90.40, 87.22 | 89.38, 92.09, 86.98 |
+| median | 90.02 | 90.25 | 88.18 | 89.38 |
+| jobshop | 84.26, 84.71, 83.97, 84.26, 84.54, 84.26 | 85.91, 67.32, 90.70 | 93.06, 83.97, 83.84 | 77.26, 83.97, 73.84 |
+| median | 84.26 | 85.91 | 83.97 | 77.26 |
+| tsp-large | 89.38, 91.72, 30.61, 90.01, 89.38, 91.06 | 88.45, 91.68, 89.38 | 90.17, 89.56, 89.38 | 92.61, 89.51, 92.32 |
+| median | 89.70 | 89.38 | 89.56 | 92.32 |
+
+**Neither part beats the plain search by more than the spread between trials, on any task.** By the rule set above, both stay opt-in.
+
+- Memory alone: level with plain on circles and tsp. On job shop it produced the second-best run of the day (90.70) and the worst (67.32).
+- Schedule alone: level with plain on circles and tsp. On job shop one run reached 93.06, the best held-out job-shop score of all arms; the other two are where plain is.
+- Both together remain the weakest on job shop and the strongest on tsp. With three trials neither is safe to read.
+- Plain is remarkably steady on job shop (83.97 to 84.71 in six trials): it finds the same kind of solution every time. The two parts make job shop runs spread out in both directions. That is what exploration looks like, and at three trials it cannot be told apart from noise.
+
+### A second finding: programs that sit on the time limit
+
+Two plain runs fell apart held out, and not because of the search arm:
+
+- circles, trial 1: 93.29 in search, the highest circles score of any run, and 46 held out, three times out of three. The program is tuned for 26 and 31 circles and runs over the 3 second limit on one of the unseen sizes.
+- tsp-large, trial 3: 90.25 in search, then 29.89, 30.61 and 91.12 in three held-out checks of the same card. The program has no clock in it, needs about 1.5 seconds on the search instances and goes over 2 seconds on some unseen ones, depending on the load of the machine.
+
+The held-out check did its job: both programs would have been handed over as the best, and both are unreliable. Two consequences for the tool:
+
+1. One held-out run is not enough for a program near a time limit. The check should run more than once and report the worst case.
+2. The search has no reason to prefer a program with a margin. The evaluators print the time per instance; a search that kept the faster of two equal scores, or a task text that asks for a margin, would not hand over a program that works two times in three.
