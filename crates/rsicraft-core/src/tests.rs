@@ -903,10 +903,38 @@ fn experience_memory_tells_the_model_what_was_tried() {
 
     // A fresh draft is told which drafts exist, and every prompt asks for the
     // approach line the memory is built from.
-    let plan = plan_step(&ctx, "t", SearchOperator::Draft, "demo", "demo", 5).unwrap();
+    let with_memory = SearchOptions {
+        adaptive_schedule: false,
+        memory: true,
+    };
+    let plan = plan_step_with(
+        &ctx,
+        "t",
+        SearchOperator::Draft,
+        "demo",
+        "demo",
+        5,
+        with_memory,
+    )
+    .unwrap();
     assert!(plan.user_prompt.contains("WHAT HAS BEEN TRIED"));
     assert!(plan.user_prompt.contains("greedy by degree"));
     assert!(plan.system_prompt.contains("approach:"));
+
+    // Memory is opt-in: the plain search sends neither the list nor the
+    // request for an approach line (measured 2026-12-01, no gain from either).
+    let plain = plan_step_with(
+        &ctx,
+        "t",
+        SearchOperator::Draft,
+        "demo",
+        "demo",
+        5,
+        SearchOptions::default(),
+    )
+    .unwrap();
+    assert!(!plain.user_prompt.contains("WHAT HAS BEEN TRIED"));
+    assert!(!plain.system_prompt.contains("approach:"));
 }
 
 #[test]
@@ -919,11 +947,27 @@ fn campaign_schedule_follows_the_state_of_the_search() {
 
     let ctx = search_ctx();
     assert_eq!(
-        campaign_operator(&ctx, "t", 0).unwrap(),
+        adaptive_operator(&ctx, "t", 0).unwrap(),
         SearchOperator::Draft
     );
 
+    // Both parts of the search are off unless asked for.
+    assert_eq!(
+        SearchOptions::from_values(None, None),
+        SearchOptions::default()
+    );
+    assert!(!SearchOptions::default().adaptive_schedule && !SearchOptions::default().memory);
+    assert!(SearchOptions::from_values(Some(" Adaptive "), None).adaptive_schedule);
+    assert!(!SearchOptions::from_values(Some("cycle"), Some("off")).adaptive_schedule);
+    assert!(SearchOptions::from_values(None, Some("on")).memory);
+    assert!(!SearchOptions::from_values(None, Some("off")).memory);
+    let adaptive = SearchOptions {
+        adaptive_schedule: true,
+        memory: false,
+    };
+
     // One working draft is not enough to start refining.
+    // (The fixed cycle would already improve it at step 1.)
     search_card(
         &ctx,
         "d1",
@@ -935,7 +979,7 @@ fn campaign_schedule_follows_the_state_of_the_search() {
         "",
     );
     assert_eq!(
-        campaign_operator(&ctx, "t", 1).unwrap(),
+        adaptive_operator(&ctx, "t", 1).unwrap(),
         SearchOperator::Draft
     );
 
@@ -951,10 +995,19 @@ fn campaign_schedule_follows_the_state_of_the_search() {
         "NameError: name 'x' is not defined\n",
     );
     assert_eq!(
-        campaign_operator(&ctx, "t", 2).unwrap(),
+        adaptive_operator(&ctx, "t", 2).unwrap(),
         SearchOperator::Debug
     );
-    let plan = plan_step(&ctx, "t", SearchOperator::Debug, "demo", "demo", 5).unwrap();
+    let plan = plan_step_with(
+        &ctx,
+        "t",
+        SearchOperator::Debug,
+        "demo",
+        "demo",
+        5,
+        adaptive,
+    )
+    .unwrap();
     assert_eq!(plan.parent_a_id.as_deref(), Some("d2"));
 
     // Three failed repairs in a row end the chain.
@@ -972,7 +1025,7 @@ fn campaign_schedule_follows_the_state_of_the_search() {
             "NameError: name 'x' is not defined\n",
         );
         parent = id;
-        let next = campaign_operator(&ctx, "t", 3).unwrap();
+        let next = adaptive_operator(&ctx, "t", 3).unwrap();
         if n < MAX_DEBUG_DEPTH {
             assert_eq!(next, SearchOperator::Debug, "repair {n} failed, try again");
         } else {

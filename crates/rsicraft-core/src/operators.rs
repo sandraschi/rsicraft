@@ -155,11 +155,20 @@ impl PromptBuilder {
             }
         };
         format!(
-            "{}{} Answer with the complete {} program only, as a single fenced code block tagged {}. Put nothing outside the block. Make the first line of the program a comment of the form `{} approach: ...` that says in one sentence what this version does and what it changes.",
+            "{}{} Answer with the complete {} program only, as a single fenced code block tagged {}. Put nothing outside the block.",
             role.replace("%LANG%", lang.name()),
             lang.contract(),
             lang.name(),
-            lang.fence(),
+            lang.fence()
+        )
+    }
+
+    /// Sentence added to the system prompt when experience memory is on: it
+    /// asks for the `approach:` comment the memory is built from.
+    #[must_use]
+    pub fn approach_instruction(lang: CodeLanguage) -> String {
+        format!(
+            " Make the first line of the program a comment of the form `{} approach: ...` that says in one sentence what this version does and what it changes.",
             lang.comment()
         )
     }

@@ -212,3 +212,16 @@ What follows from it:
 - The reference design is not a free win at this scale. Its evidence comes from 800-step searches with a trained model; nothing here contradicts that, and nothing here supports copying it into a 24-step search with a general model.
 - The two changes should be separated before either is kept as the default: schedule alone (`RSICRAFT_SCHEDULE=cycle` already switches it) and memory alone (which has no switch yet).
 - Both arms stall early. That, not the choice between these two harnesses, is where the reachable gain is.
+
+## 8. Defaults after the measurements (2026-12-15)
+
+Sections 6 and 7 gave no evidence that experience memory or the state-driven schedule improve the search, and one hint of a cost. A default should be something that has been shown to help, so:
+
+| Part | Default | Switch |
+| :--- | :--- | :--- |
+| Campaign schedule | Fixed DRAFT, IMPROVE, DEBUG, CROSSOVER cycle | `RSICRAFT_SCHEDULE=adaptive` for the state-driven schedule, which also aims DEBUG at the card that just failed |
+| Experience memory, and the `approach:` comment it needs | Off | `RSICRAFT_MEMORY=on` |
+
+The default search is now the control arm of sections 6 and 7 again, prompt for prompt. v0.4.0, the published pre-release, still has both parts on.
+
+The two parts were only ever measured together. They are being measured apart on pack-v3 (24 steps, 3 trials each, `qwen3.8:27b`): memory alone, schedule alone, and the plain search once more as a replication of the control. The result is appended here when the runs are complete. A part goes back to being the default only if it beats the plain search by more than the spread between trials.

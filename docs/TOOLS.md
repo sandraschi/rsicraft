@@ -59,7 +59,7 @@ Executes a single evolutionary step:
 5. Compresses code via BLAKE3 + Zstd, records the experience card, recalculates $U_i$ across the task, and refreshes `task_frontiers`.
 
 ### `rsi_campaign` (CLI: `rsicraft campaign`)
-Runs `steps` (`1..=64`) autonomous evolutionary steps and returns the full trajectory and best score. The schedule follows the search (three drafts, a DEBUG chain after a failure, then DRAFT, CROSSOVER or IMPROVE by draw); `RSICRAFT_SCHEDULE=cycle` selects the earlier fixed `DRAFT -> IMPROVE -> DEBUG -> CROSSOVER` cycle.
+Runs `steps` (`1..=64`) autonomous evolutionary steps cycling across `DRAFT -> IMPROVE -> DEBUG -> CROSSOVER` and returns the full trajectory and best score. `RSICRAFT_SCHEDULE=adaptive` selects the state-driven schedule (three drafts, a DEBUG chain after a failure, then DRAFT, CROSSOVER or IMPROVE by draw) and `RSICRAFT_MEMORY=on` adds experience memory to the prompts; both are off by default since 2026-12-15.
 
 ### `rsi_evaluate` (CLI: `rsicraft evaluate`)
 Directly benchmarks a candidate snippet against a task's evaluator in the sandbox (`record = true` by default). Automatically supports both **Python 3.12** and **native Rust compilation** (`rustc` compiling `candidate.rs` + `evaluator.rs`).

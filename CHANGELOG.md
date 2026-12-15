@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Defaults changed (2026-12-15).** The campaign schedule is the fixed DRAFT, IMPROVE, DEBUG, CROSSOVER cycle again and experience memory is off. Both were measured against the plain search on pack-v2 and pack-v3 and did not improve the result. They stay available: `RSICRAFT_SCHEDULE=adaptive` and `RSICRAFT_MEMORY=on`. `RSICRAFT_SCHEDULE=cycle` is no longer needed. v0.4.0 has both on.
+
 - Measured on pack-v3 (24 steps, 3 trials, held-out scoring; audit section 7): the tasks have headroom, the search stalls early, and the v0.4.0 search (experience memory, state-driven schedule) is not better than the old fixed cycle: behind on circles and job shop, ahead on the 400-point TSP. No default was changed.
 
 - `rsicraft optimize` (`rsi_optimize`): bring your own function. Records your code as the baseline of a new task, runs a search and then the held-out check; `--out` writes the best program. Example in `examples/binpack`: baseline 73.10, best 98.46 in search, 74.69 against 98.19 held out.

@@ -588,7 +588,7 @@ pub fn tools() -> Vec<Value> {
         ),
         tool_def(
             "rsi_campaign",
-            "Run a multi-step autonomous evolutionary campaign. The schedule follows the search: three drafts first, a DEBUG chain for a card that just failed, then DRAFT, CROSSOVER or IMPROVE by draw.",
+            "Run a multi-step autonomous evolutionary campaign cycling across DRAFT, IMPROVE, DEBUG, and CROSSOVER. The environment variables RSICRAFT_SCHEDULE=adaptive and RSICRAFT_MEMORY=on switch on a state-driven schedule and experience memory; both are off by default.",
             json!({
                 "task_id": { "type": "string" },
                 "steps": { "type": "integer", "description": "Number of evolutionary steps to execute (1..=64)." },
@@ -909,8 +909,51 @@ pub fn effective_model_alias(ctx: &Ctx, task: &store::TaskRecord) -> String {
     }
 }
 
+/// The two optional parts of the search. Both are off unless asked for.
+///
+/// Measured on 2026-12-01 against the plain search (fixed cycle, no memory):
+/// no gain on pack-v2 and none on pack-v3, where job shop came out 6 points
+/// lower. The plain search is therefore the default and each part is opt-in
+/// until it is shown to help on its own (docs/OPENRSI_PARITY_AUDIT.md,
+/// sections 6 to 8).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct SearchOptions {
+    /// `RSICRAFT_SCHEDULE=adaptive`: the state-driven schedule of
+    /// [`adaptive_operator`], and DEBUG aimed at the card that just failed.
+    /// Otherwise the fixed cycle of [`cycle_operator`].
+    pub adaptive_schedule: bool,
+    /// `RSICRAFT_MEMORY=on`: experience memory in every prompt, and the
+    /// `approach:` comment it is built from.
+    pub memory: bool,
+}
+
+impl SearchOptions {
+    /// Options from raw `RSICRAFT_SCHEDULE` and `RSICRAFT_MEMORY` values.
+    #[must_use]
+    pub fn from_values(schedule: Option<&str>, memory: Option<&str>) -> Self {
+        let is = |raw: Option<&str>, accepted: &[&str]| {
+            raw.map(|v| v.trim().to_ascii_lowercase())
+                .is_some_and(|v| accepted.contains(&v.as_str()))
+        };
+        Self {
+            adaptive_schedule: is(schedule, &["adaptive"]),
+            memory: is(memory, &["on", "1", "true", "yes"]),
+        }
+    }
+
+    /// Options from the environment.
+    #[must_use]
+    pub fn from_env() -> Self {
+        Self::from_values(
+            std::env::var("RSICRAFT_SCHEDULE").ok().as_deref(),
+            std::env::var("RSICRAFT_MEMORY").ok().as_deref(),
+        )
+    }
+}
+
 /// Phase 1: validate the request, select parents by composite utility and
-/// build the prompts. Reads the store, writes nothing.
+/// build the prompts. Reads the store, writes nothing. Search options come
+/// from the environment; see [`plan_step_with`].
 pub fn plan_step(
     ctx: &Ctx,
     task_id: &str,
@@ -918,6 +961,27 @@ pub fn plan_step(
     provider: &str,
     sandbox_mode: &str,
     timeout_secs: u64,
+) -> Result<StepPlan, String> {
+    plan_step_with(
+        ctx,
+        task_id,
+        operator,
+        provider,
+        sandbox_mode,
+        timeout_secs,
+        SearchOptions::from_env(),
+    )
+}
+
+/// [`plan_step`] with the search options given explicitly.
+pub fn plan_step_with(
+    ctx: &Ctx,
+    task_id: &str,
+    operator: SearchOperator,
+    provider: &str,
+    sandbox_mode: &str,
+    timeout_secs: u64,
+    options: SearchOptions,
 ) -> Result<StepPlan, String> {
     // Reject bad modes before any inference is spent on the step.
     let provider = normalize_provider(provider)?;
@@ -938,13 +1002,17 @@ pub fn plan_step(
             (pa, None)
         }
         SearchOperator::Debug => {
-            // Repair what just broke: the card recorded last, when it failed.
-            // Otherwise pick a failed card by utility, as before.
-            let latest_failed = ctx
-                .reg
-                .latest_card(task_id)
-                .map_err(|e| e.to_string())?
-                .filter(|c| c.execution_status != "SUCCESS");
+            // With the adaptive schedule, repair what just broke: the card
+            // recorded last, when it failed. Otherwise, and in the fixed
+            // cycle always, pick a failed card by utility.
+            let latest_failed = if options.adaptive_schedule {
+                ctx.reg
+                    .latest_card(task_id)
+                    .map_err(|e| e.to_string())?
+                    .filter(|c| c.execution_status != "SUCCESS")
+            } else {
+                None
+            };
             let pa = match latest_failed {
                 Some(card) => Some(card),
                 None => ctx
@@ -979,7 +1047,10 @@ pub fn plan_step(
     }
 
     let lang = CodeLanguage::from_evaluator(&task.evaluator_script).unwrap_or(CodeLanguage::Python);
-    let system_prompt = PromptBuilder::build_system_prompt(operator, lang);
+    let mut system_prompt = PromptBuilder::build_system_prompt(operator, lang);
+    if options.memory {
+        system_prompt.push_str(&PromptBuilder::approach_instruction(lang));
+    }
     // Every operator that starts from a parent sees what that parent achieved.
     let feedback_of = |card: &store::ExperienceCard| {
         PromptBuilder::parent_feedback(
@@ -999,7 +1070,11 @@ pub fn plan_step(
         feedback_a.as_deref(),
         feedback_b.as_deref(),
     );
-    let memory = experience_entries(ctx, task_id, operator, parent_a.as_ref(), parent_b.as_ref())?;
+    let memory = if options.memory {
+        experience_entries(ctx, task_id, operator, parent_a.as_ref(), parent_b.as_ref())?
+    } else {
+        Vec::new()
+    };
     let user_prompt = match PromptBuilder::experience_memory(&memory) {
         Some(section) => format!("{user_prompt}\n\n{section}"),
         None => user_prompt,
@@ -1382,26 +1457,34 @@ fn debug_depth(ctx: &Ctx, card: &store::ExperienceCard) -> Result<usize, String>
         .count())
 }
 
-/// Operator a campaign runs at `step_index` (0-based).
-///
-/// The schedule follows the state of the search, as the reference harness
-/// does: [`INITIAL_DRAFTS`] drafts first; a card that just failed is repaired
-/// by a DEBUG chain of at most [`MAX_DEBUG_DEPTH`] steps; every other step is
-/// drawn by [`refinement_operator`]. The draw is a hash of the task, its card
-/// count and the step, so a given state always yields the same operator.
-///
-/// `RSICRAFT_SCHEDULE=cycle` selects the old fixed DRAFT, IMPROVE, DEBUG,
-/// CROSSOVER cycle, kept as the control arm for comparisons.
+/// Operator a campaign runs at `step_index` (0-based): the fixed cycle of
+/// [`cycle_operator`], or with `RSICRAFT_SCHEDULE=adaptive` the state-driven
+/// schedule of [`adaptive_operator`].
 pub fn campaign_operator(
     ctx: &Ctx,
     task_id: &str,
     step_index: u32,
 ) -> Result<SearchOperator, String> {
-    let cycle =
-        std::env::var("RSICRAFT_SCHEDULE").is_ok_and(|v| v.trim().eq_ignore_ascii_case("cycle"));
-    if cycle {
-        return cycle_operator(ctx, task_id, step_index);
+    if SearchOptions::from_env().adaptive_schedule {
+        adaptive_operator(ctx, task_id, step_index)
+    } else {
+        cycle_operator(ctx, task_id, step_index)
     }
+}
+
+/// The state-driven schedule, after the reference harness:
+/// [`INITIAL_DRAFTS`] drafts first; a card that just failed is repaired by a
+/// DEBUG chain of at most [`MAX_DEBUG_DEPTH`] steps; every other step is
+/// drawn by [`refinement_operator`]. The draw is a hash of the task, its card
+/// count and the step, so a given state always yields the same operator.
+///
+/// Opt-in since 2026-12-15: in 24-step searches it was not better than the
+/// fixed cycle.
+pub fn adaptive_operator(
+    ctx: &Ctx,
+    task_id: &str,
+    step_index: u32,
+) -> Result<SearchOperator, String> {
     let bounds = ctx
         .reg
         .get_task_score_bounds(task_id)
