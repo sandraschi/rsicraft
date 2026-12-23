@@ -19,7 +19,7 @@ RSICraft drives an evolutionary search loop across four operators:
 - **DEBUG**: Repairs a failed parent (`COMPILE_ERROR`, `RUNTIME_ERROR`, `TIMEOUT`, `METRIC_PARSE_ERROR`) using the tail of its sandbox execution log.
 - **CROSSOVER**: Combines ideas from two distinct high-utility parents into a stronger child.
 
-**What it is not:** During a search (`rsi_step` / `rsi_campaign`), the LLM weights do not change — only the archive of experience cards grows (**Rung 1**). **Rung 2** tools (`rsi_dataset_export`, `rsi_train_step`, `rsi_promote_gate`) exist in the repository to export SFT/DPO traces, train a LoRA adapter, and run an A/B promotion gate, but model weight improvement has not yet been demonstrated in measured runs.
+**What it is not:** During a search (`rsi_step` / `rsi_campaign`), the LLM weights do not change - only the archive of experience cards grows (**Rung 1**). **Rung 2** tools (`rsi_dataset_export`, `rsi_train_step`, `rsi_promote_gate`) exist in the repository to export SFT/DPO traces, train a LoRA adapter, and run an A/B promotion gate, but model weight improvement has not yet been demonstrated in measured runs.
 
 ### Get Started (5-Step First-Run Tour)
 
@@ -66,9 +66,9 @@ Each operator builds a tailored prompt and temperature profile (`DRAFT`, `IMPROV
 
 Parents are sampled stochastically using a composite utility score combining three normalized terms:
 
-- `w_score` — Normalized primary task score from the evaluator.
-- `w_delta` — Improvement delta over the parent's score.
-- `w_novelty` — Exploration bonus inversely proportional to the parent's child count (`1 / (1 + children)`).
+- `w_score` - Normalized primary task score from the evaluator.
+- `w_delta` - Improvement delta over the parent's score.
+- `w_novelty` - Exploration bonus inversely proportional to the parent's child count (`1 / (1 + children)`).
 
 Inspect or tune these weights at any time with `rsi_hyperparams_get` / `rsi_hyperparams_set` (every task is re-ranked immediately upon update).
 
@@ -80,9 +80,9 @@ Every candidate program is hashed with **BLAKE3**, compressed with **Zstd**, and
 
 Three execution backends share the same evaluator contract:
 
-- `demo` — Deterministic offline oracle for testing and UI exploration.
-- `local` — Runs Python or `rustc` directly on the host with a configurable timeout (`--timeout-secs`).
-- `docker` — Runs inside an isolated container (`rsicraft-evaluator:latest`) with no network, read-only root, dropped privileges, and memory/CPU caps.
+- `demo` - Deterministic offline oracle for testing and UI exploration.
+- `local` - Runs Python or `rustc` directly on the host with a configurable timeout (`--timeout-secs`).
+- `docker` - Runs inside an isolated container (`rsicraft-evaluator:latest`) with no network, read-only root, dropped privileges, and memory/CPU caps.
 
 ### LLM Client & Failure Classification (`llm.rs`)
 
@@ -104,13 +104,13 @@ Talks to any OpenAI-compatible `/v1/chat/completions` and `/v1/models` endpoint 
 - **Top Menu Bar (8-Menu Standard):** `File`, `Edit`, `View`, `Insert`, `Modify`, `Commands`, `Window`, `Help` with `switch_on_hover` navigation.
 - **7 Workspace Views:** Evolutionary Studio, Lineage DAG Canvas, Experience Cards & CAS, Task & Sandbox Lab, RTX 4090 & LLM Config, What is RSI?, and Help & Tools.
 - **Keyboard Shortcuts:**
-  - `Ctrl+K` — Command Palette (fuzzy search over all actions and commands)
-  - `F1` — Keyboard Shortcuts cheat sheet
-  - `Ctrl+J` — Toggle local-first AI Chat Dock
-  - `Ctrl+N` / `Ctrl+O` / `Ctrl+S` / `Ctrl+Shift+S` — New Task, Open DB, Save, Save As
-  - `Ctrl+Z` / `Ctrl+Y` — Undo / Redo store snapshots
-  - `Ctrl+E` — Export Lineage JSON
-  - `Ctrl+1` / `Ctrl+MouseWheel` — Reset Zoom / Zoom UI
+  - `Ctrl+K` - Command Palette (fuzzy search over all actions and commands)
+  - `F1` - Keyboard Shortcuts cheat sheet
+  - `Ctrl+J` - Toggle local-first AI Chat Dock
+  - `Ctrl+N` / `Ctrl+O` / `Ctrl+S` / `Ctrl+Shift+S` - New Task, Open DB, Save, Save As
+  - `Ctrl+Z` / `Ctrl+Y` - Undo / Redo store snapshots
+  - `Ctrl+E` - Export Lineage JSON
+  - `Ctrl+1` / `Ctrl+MouseWheel` - Reset Zoom / Zoom UI
 
 ### Command-Line Interface (`rsicraft`)
 
@@ -137,7 +137,7 @@ Starts a pure-Rust MCP `2026-07-28` `stdio` server (JSON-RPC on `stdout`, diagno
 
 - **Dry-run before spending GPU time:** Always validate a new task or evaluator with `--provider demo --sandbox-mode demo` or `rsicraft evaluate --no-record` before launching a multi-step LLM campaign.
 - **Size `num_ctx` to fit VRAM:** Some local servers default to huge context windows (e.g., 262k tokens on 9B models), causing OOM or HTTP 500 errors. Set `num_ctx` to `8192` or `16384` for single-file algorithm tasks.
-- **Auto-discover local LLM servers:** Run `rsicraft probe` with no arguments when a server fails to respond — it scans Ollama (`11434`), LM Studio (`1234`), `llama-server` (`8080`, `8081`), and vLLM (`8000`) and tells you which models are loaded.
+- **Auto-discover local LLM servers:** Run `rsicraft probe` with no arguments when a server fails to respond - it scans Ollama (`11434`), LM Studio (`1234`), `llama-server` (`8080`, `8081`), and vLLM (`8000`) and tells you which models are loaded.
 - **Escape search plateaus:** If `IMPROVE` keeps refining the same local optimum, raise `w_novelty` via `rsi_hyperparams_set` or run explicit `CROSSOVER` steps to recombine distinct branches of the frontier.
 - **Use `--evaluator-file`:** Avoid shell quoting bugs on Windows/PowerShell by keeping evaluators in `.py` files (see `tasks/pack-v1/` and `tasks/pack-v2/`).
 - **Keep large stores snappy:** Periodically run `rsi_cards_prune` (keeping `keep_frontier` >= 10) after exporting a backup with `rsi_export`.
