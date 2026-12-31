@@ -15,6 +15,7 @@ pub mod bandit;
 pub mod help;
 pub mod llm;
 pub mod operators;
+mod quiet;
 pub mod sandbox;
 pub mod skills;
 pub mod store;

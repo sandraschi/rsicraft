@@ -1,3 +1,4 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 //! `rsicraft-app`: L3 Pure-Rust `eframe` / `egui 0.37` GPU Desktop Studio.
 //!
 //! Adheres strictly to `EGUI_DESKTOP_UI_AND_PARITY.md`:
@@ -1305,7 +1306,7 @@ impl RsiCraftApp {
             self.status_banner = format!("Asset not found: {}", p.display());
             return;
         }
-        let res = ProcessCommand::new("cmd")
+        let res = quiet_command("cmd")
             .args(["/C", "start", "", &p.to_string_lossy()])
             .spawn();
         match res {
@@ -1313,6 +1314,18 @@ impl RsiCraftApp {
             Err(e) => self.status_banner = format!("Failed to open {}: {e}", p.display()),
         }
     }
+}
+
+/// Starts a helper program without a console window on Windows.
+fn quiet_command(program: &str) -> ProcessCommand {
+    #[cfg_attr(not(windows), allow(unused_mut))]
+    let mut cmd = ProcessCommand::new(program);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000);
+    }
+    cmd
 }
 
 fn switch_on_hover(ctx: &egui::Context, titles: &[egui::Response]) {

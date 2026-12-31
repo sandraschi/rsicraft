@@ -20,7 +20,6 @@ use crate::store::Registry;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::path::PathBuf;
-use std::process::Command as ProcessCommand;
 use std::time::Instant;
 
 const TRAIN_METRIC_MARKER: &str = "RSI_TRAIN_METRIC=";
@@ -158,7 +157,7 @@ pub fn execute_train_step(
     let adapter_dir = out_dir.join("adapter");
 
     let start = Instant::now();
-    let output = ProcessCommand::new(&python)
+    let output = crate::quiet::command(&python)
         .arg(&script)
         .arg("--dataset")
         .arg(&dataset_path)

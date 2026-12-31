@@ -344,7 +344,7 @@ impl SandboxRunner {
         ]
         .join("\n");
 
-        let mut cmd = ProcessCommand::new("docker");
+        let mut cmd = crate::quiet::command("docker");
         cmd.args([
             "run",
             "--rm",
@@ -390,7 +390,7 @@ impl SandboxRunner {
 
         if run.timed_out {
             // Killing the docker CLI does not stop the container; do that explicitly.
-            let mut kill = ProcessCommand::new("docker");
+            let mut kill = crate::quiet::command("docker");
             kill.args(["kill", &container_name]);
             let _ = run_captured(
                 &mut kill,
@@ -570,7 +570,7 @@ impl SandboxRunner {
         };
 
         // 1. Compile candidate as rlib
-        let mut cand_cmd = ProcessCommand::new(&rustc);
+        let mut cand_cmd = crate::quiet::command(&rustc);
         cand_cmd
             .args([
                 "--crate-type=rlib",
@@ -593,7 +593,7 @@ impl SandboxRunner {
         }
 
         // 2. Compile evaluator linking candidate
-        let mut eval_cmd = ProcessCommand::new(&rustc);
+        let mut eval_cmd = crate::quiet::command(&rustc);
         eval_cmd
             .args([
                 "evaluator.rs",
@@ -624,7 +624,7 @@ impl SandboxRunner {
         let mut last_output = String::new();
 
         for i in 0..n_trials {
-            let mut run_cmd = ProcessCommand::new(&runner_bin);
+            let mut run_cmd = crate::quiet::command(&runner_bin);
             run_cmd
                 .current_dir(dir)
                 .envs(extra_env.iter().map(|(k, v)| (k.as_str(), v.as_str())));
@@ -711,7 +711,7 @@ impl SandboxRunner {
         let mut last_output = String::new();
 
         for i in 0..n_trials {
-            let mut cmd = ProcessCommand::new(&py_bin);
+            let mut cmd = crate::quiet::command(&py_bin);
             cmd.args(["-B", "evaluator.py"])
                 .current_dir(scratch.path())
                 .env("PYTHONIOENCODING", "utf-8")
