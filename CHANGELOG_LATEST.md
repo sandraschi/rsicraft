@@ -1,38 +1,31 @@
-# rsicraft 0.4.0 - preliminary release (2026-12-01)
+# RsiCraft v0.5.0
 
-**What this is:** a local evolutionary code search tool. A local model writes a program for a task you define with a scoring script, runs it, and keeps drafting, repairing, improving and recombining candidates. Desktop studio, CLI and MCP server in one install. It is modelled on the search half of Frontis-MA1 / OpenMLE (arXiv:2607.28568).
+## What is new
 
-**What this is not:** recursive self-improvement. No model has been trained by rsicraft; the training path exists as code and has never been run. See `docs/OPENRSI_PARITY_AUDIT.md` for the comparison with the released OpenRSI code.
+- New: `rsicraft optimize` improves a function you bring. It records your code as the baseline, searches, then checks the result on held-out cases; `--out` writes the best program.
+- New: `rsicraft holdout` scores the baseline and the best program again on cases the search never saw. `rsicraft evaluate --code-file` scores a program from a file.
+- New: `tasks/pack-v3`, three tasks with room above a first answer: job-shop scheduling, a 400-point tour and circle packing.
+- Changed: experience memory and the adaptive schedule are off by default, because neither beat the plain search in our measurements. `RSICRAFT_MEMORY=on` and `RSICRAFT_SCHEDULE=adaptive` switch them on.
+- Fixed: The programs start on a Windows without the Visual C++ runtime. Before, they needed `VCRUNTIME140.dll` and did not start on a fresh Windows.
+- Fixed: No black console window beside the app, and none flashes up when a candidate program runs.
 
-This is the first release with downloads. Earlier releases carried only the brochure.
+## Downloads (Windows x64)
 
-## Downloads
+- `rsicraft-0.5.0-setup.exe`: installer for your user account, no admin rights needed.
+- `rsicraft-app.exe`: the desktop window.
+- `rsicraft.exe`: command line and MCP server.
+- `rsicraft-v0.5.0.mcpb`: extension for Claude Desktop.
+- `SHA256SUMS.txt`: checksums.
 
-- `rsicraft-0.4.0-setup.exe`: per-user installer (studio, CLI, Start Menu shortcut). The simplest way in.
-- `rsicraft-app.exe`, `rsicraft.exe`: the studio and the CLI / MCP server as plain executables.
-- `rsicraft-v0.4.0.mcpb`: Claude Desktop extension bundle.
-- `rsicraft-0.4.0-windows-x64-portable.zip`: the same executables for the craft launcher. An extra, not the main download.
-- `SHA256SUMS.txt`.
+The files are not code-signed. If Windows SmartScreen warns, choose More info > Run anyway.
 
-The executables are not code-signed, so Windows SmartScreen will ask before the first start.
+## What this is
+
+A local evolutionary code search tool. A local model writes a program for a task you define with a scoring script, runs it, and keeps drafting, repairing, improving and recombining candidates.
+
+It is not recursive self-improvement. No model has been trained by RSICraft; the training path exists as code and has never been run. See `docs/OPENRSI_PARITY_AUDIT.md`.
 
 ## You need
 
-- Windows x64 and a local model server: Ollama, LM Studio or llama-server. On an RTX 4090, `qwen3.8:27b` on Ollama runs a search step in about 8 seconds.
-- Python 3 for the local sandbox (the newest uv-managed CPython is used when present), or Docker for the isolated one. The local sandbox runs model-written code as you.
-
-## Changed since 0.3.1
-
-- Searches run. Thinking is off by default (`reasoning_effort: none`); before, a reasoning model spent its whole completion budget thinking and campaigns stopped with zero steps.
-- Operator prompts aim at the task's own score and show each parent's result. Share of children that beat their parent on pack-v2: 7 of 34 before, 16 of 31 after.
-- Experience memory: every operator is shown what was tried around its parent, with scores and failure reasons.
-- The campaign schedule follows the search: three drafts, a repair chain after a failure, then fresh drafts, crossovers and improvements by draw. `RSICRAFT_SCHEDULE=cycle` keeps the old fixed cycle.
-- Held-out check (`scripts/bench-holdout.ps1`): re-scores the first and the best program of a run on instances the search never saw.
-- The local sandbox uses the newest Python, not the oldest.
-- Classified model-server errors with a fix for each, a provider preflight, undo and redo of the store, a ten-tab built-in manual.
-
-## Measured, and how much
-
-- With `qwen3.8:27b` on three pack-v2 tasks, search improves on the model's first working program by a few percent: median 1.04 in search, 1.06 on held-out instances, best beats first held out in 5 of 6 runs. Small, and real.
-- Added after release (2026-12-01, afternoon): experience memory and the new schedule were measured against the old fixed cycle on all five pack-v2 tasks, 16 steps, 3 trials, scored on held-out instances. In 29 of 30 runs the program the search ends with beats the first working one on unseen instances. Memory and schedule made **no measurable difference** to where the search ends: both arms reach the same plateau on every task. The test tasks are too easy to tell search variants apart. Details: `docs/OPENRSI_PARITY_AUDIT.md`, section 6.
-- Known weakness: after a failed repair, the next DEBUG step often repeats the same fix.
+- Windows x64 and a local model server: Ollama, LM Studio or llama-server.
+- Python 3 for the local sandbox, or Docker for the isolated one. The local sandbox runs model-written code with your user rights.

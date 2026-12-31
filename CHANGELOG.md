@@ -1,6 +1,13 @@
 # Changelog
 
-## Unreleased
+## 0.5.0 - 2026-12-31
+
+- New: `rsicraft optimize` improves a function you bring. It records your code as the baseline, searches, then checks the result on held-out cases; `--out` writes the best program.
+- New: `rsicraft holdout` scores the baseline and the best program again on cases the search never saw. `rsicraft evaluate --code-file` scores a program from a file.
+- New: `tasks/pack-v3`, three tasks with room above a first answer: job-shop scheduling, a 400-point tour and circle packing.
+- Changed: experience memory and the adaptive schedule are off by default, because neither beat the plain search in our measurements. `RSICRAFT_MEMORY=on` and `RSICRAFT_SCHEDULE=adaptive` switch them on.
+- Fixed: The programs start on a Windows without the Visual C++ runtime. Before, they needed `VCRUNTIME140.dll` and did not start on a fresh Windows.
+- Fixed: No black console window beside the app, and none flashes up when a candidate program runs.
 
 - Measured each opt-in part on its own (pack-v3, 24 steps, 3 trials; audit section 8): neither experience memory nor the adaptive schedule beats the plain search by more than the spread between trials. Both stay opt-in. Two plain runs produced a best program that sits on the time limit and fails on unseen instances; the held-out check caught both, and one of them only two times in three, so a single held-out run is not enough near a limit.
 
